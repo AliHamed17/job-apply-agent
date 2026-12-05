@@ -1,0 +1,13 @@
+{
+  "schema_version": "jobapply-encrypted-parts-v1",
+  "format": "jobapply-aes256gcm-v1",
+  "parts": [
+    {
+      "file": "checkpoint-20261205t195137z-9287cab0.enc.part001",
+      "bytes": 16931121,
+      "sha256": "fe7e6435d67471ffce1bb522cf140cdc4038fbdc5877c823f68a84d19d2dc9b8"
+    }
+  ],
+  "ciphertext_sha256": "fe7e6435d67471ffce1bb522cf140cdc4038fbdc5877c823f68a84d19d2dc9b8",
+  "ciphertext_bytes": 16931121
+}
