@@ -87,8 +87,11 @@ def _found(board: Path, events: list[dict], today: date) -> dict:
         for record in job_hub.read_lines(path)
     ]
     last = _latest(raw + [e["ts"] for e in events if e["kind"] == "search"])
+    failed = _latest(e["ts"] for e in events if e["kind"] == "search-failed")
     problem = ""
-    if _late(last, today, FIND_LATE):
+    if failed > last:
+        problem = "The last search could not read any job board."
+    elif _late(last, today, FIND_LATE):
         problem = "Run find, or add what a search tool found."
     return _stage("find", "Find jobs", len(job_leads.read_all(board)), "leads", last, problem)
 
