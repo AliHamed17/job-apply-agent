@@ -43,7 +43,7 @@ nav button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(-
   font-weight: 600; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
   padding: 14px 16px; margin-bottom: 14px; min-width: 0; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px;
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px;
   margin-bottom: 14px; }
 .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
   padding: 10px 14px; }
@@ -92,6 +92,8 @@ svg text.val { fill: var(--ink); }
   margin-bottom: 14px; }
 .agents .tile b { display: block; }
 code { font-size: 12px; overflow-wrap: anywhere; }
+code.file { display: inline-block; min-width: 170px; max-width: 260px; }
+pre { font: inherit; white-space: pre-wrap; margin: 6px 0 0; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -140,6 +142,17 @@ function link(url) {
   if (!String(url).startsWith("https://")) return "";
   return el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, "Open");
 }
+
+function verdict(value) {
+  const [kind, mark, label] = { apply: ["good", "✓", "Apply"], check: ["warn", "?", "Check first"],
+    stretch: ["warn", "↗", "Stretch"], waiting: ["serious", "!", "Waiting"] }[value]
+    || ["none", "–", value];
+  return el("span", { class: "badge " + kind }, el("i", {}, mark), label);
+}
+const file = (path) => path ? el("code", { class: "file" }, path.split("/").pop())
+  : el("span", { class: "muted" }, "none");
+const bullets = (items) => el("ul", { class: "needs" }, ...items.map(([who, text]) =>
+  el("li", {}, el("span", { class: "who" }, who), el("span", {}, text))));
 
 function table(columns, rows, empty) {
   if (!rows.length) return el("p", { class: "muted" }, empty || "Nothing recorded yet.");
@@ -282,6 +295,40 @@ function hbars(holder, rows) {
   holder.replaceChildren(chart);
 }
 
+function replyTimes() {
+  const s = D.insights;
+  if (s.median_days_to_rejection === null) return el("p", { class: "muted" }, "Not enough mail yet.");
+  return el("p", {}, `Half of rejections arrive within ${s.median_days_to_rejection} days and ` +
+    `9 in 10 within ${s.nine_in_ten_rejections_within} days. ${fmt(s.quiet)} applications have ` +
+    `had no reply for more than ${s.quiet_after_days} days.`);
+}
+
+function queueView() {
+  const q = D.queue;
+  const why = (r) => [...(r.reasons || []),
+    (r.missing_skills || []).length ? "CV does not name: " + r.missing_skills.join(", ") : "",
+    ...(r.cv_problems || []), ...(r.cv_warnings || [])].filter(Boolean).join("; ");
+  return [
+    tiles([["Ready to apply", q.total_ready], ["Daily places left", q.remaining_today]]),
+    ...(q.error ? [card("Queue unavailable", el("p", {}, q.error))] : []),
+    card("Apply next, best first", listing({
+      rows: q.ready,
+      search: (r) => [r.company, r.title, r.job_id, r.location || ""].join(" "),
+      filters: [{ title: "Any verdict", get: (r) => r.verdict },
+        { title: "Found by", get: (r) => r.source }],
+      columns: [
+        { title: "Verdict", get: (r) => verdict(r.verdict) },
+        { title: "Company", get: (r) => r.company },
+        { title: "Job", get: (r) => el("div", {}, r.title + " (" + r.job_id + ")",
+          el("div", { class: "muted" }, r.location || "")) },
+        { title: "Why", get: (r) => why(r) },
+        { title: "CV", get: (r) => file(r.cv) },
+        { title: "Link", get: (r) => link(r.link || "") },
+      ],
+    })),
+  ];
+}
+
 const charts = [];
 function overview() {
   const t = D.totals;
@@ -314,7 +361,10 @@ function overview() {
   return [
     tiles([["Applications found in mail", t.applications], ["Companies", t.companies],
       ["Rejection emails", t.rejection_mails], ["Interviews and tests", D.interviews.length],
-      ["Sent by your agents", D.sent.length], ["Waiting for you", D.needs.length]]),
+      ["Sent by your agents", D.sent.length], ["Ready to apply", D.queue.total_ready],
+      ["Waiting for you", D.needs.length], ["Follow-ups due", D.followups.length]]),
+    ...(D.health.length
+      ? [card("Check these", bullets(D.health.map((text) => ["Board", text])))] : []),
     card("Waiting for you", needs),
     card("Applications and rejection emails per week",
       el("div", { class: "legend" }, el("span", { class: "a" }, "Applications"),
@@ -323,6 +373,12 @@ function overview() {
     el("div", { class: "two" },
       card("Where applications stand", statusHolder),
       card("Companies you applied to most", topHolder)),
+    card("How fast companies answer", replyTimes(), table([
+      { title: "Month applied", get: (r) => r.month },
+      { title: "Applications", cls: "num", get: (r) => fmt(r.applied) },
+      { title: "Rejected", cls: "num", get: (r) => fmt(r.rejected) },
+      { title: "Test or interview", cls: "num", get: (r) => fmt(r.positive) },
+    ], [...D.insights.months].reverse().slice(0, 12))),
     el("p", { class: "muted" }, "Counts come from email subject lines, so they are close, " +
       "not exact. An application with no reply shows as no answer."),
   ];
@@ -371,14 +427,23 @@ function applicationsView() {
 
 function interviewsView() {
   const rows = [...D.interviews].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-  return [card("Interviews and tests", table([
-    { title: "Date", cls: "nowrap", get: (r) => day(r.date) },
-    { title: "Company", get: (r) => r.company },
-    { title: "Role", get: (r) => r.role },
-    { title: "Stage", get: (r) => r.stage },
-    { title: "Status", get: (r) => badge(r.status) },
-    { title: "Note", get: (r) => r.detail || "" },
-  ], rows))];
+  return [
+    card("Follow-ups due (drafts for you to send)", table([
+      { title: "Company", get: (r) => r.company },
+      { title: "Role", get: (r) => r.role },
+      { title: "Why now", get: (r) => r.why },
+      { title: "Draft", get: (r) => el("details", {}, el("summary", {}, "Show"),
+        el("pre", {}, r.draft)) },
+    ], D.followups, "No follow-up is due.")),
+    card("Interviews and tests", table([
+      { title: "Date", cls: "nowrap", get: (r) => day(r.date) },
+      { title: "Company", get: (r) => r.company },
+      { title: "Role", get: (r) => r.role },
+      { title: "Stage", get: (r) => r.stage },
+      { title: "Status", get: (r) => badge(r.status) },
+      { title: "Note", get: (r) => r.detail || "" },
+    ], rows)),
+  ];
 }
 
 function cvsView() {
@@ -394,13 +459,15 @@ function cvsView() {
         { title: "Any company", get: (r) => r.company || "General" },
         { title: "All files", get: (r) => r.problems.length ? "Has a problem" : "Ready" }],
       columns: [
-        { title: "File", get: (r) => el("div", {}, el("code", {}, r.name),
+        { title: "File", get: (r) => el("div", {}, el("code", { class: "file" }, r.name),
           el("div", { class: "muted" }, r.folder)) },
         { title: "Pages", cls: "num", get: (r) => String(r.pages) },
         { title: "Changed", cls: "nowrap", get: (r) => day(r.modified) },
         { title: "Check", get: (r) => r.problems.length
           ? el("span", { class: "badge crit" }, el("i", {}, "✕"), r.problems.join("; "))
-          : el("span", { class: "badge good" }, el("i", {}, "✓"), "Ready") },
+          : (r.warnings || []).length
+            ? el("span", { class: "badge warn" }, el("i", {}, "!"), r.warnings.join("; "))
+            : el("span", { class: "badge good" }, el("i", {}, "✓"), "Ready") },
       ],
     })),
     card("Changes to the library", table([
@@ -418,7 +485,16 @@ function agentsView() {
       el("b", {}, a.name),
       el("div", { class: "muted" }, a.last ? "Last: " + stamp(a.last) : "Nothing recorded yet"),
       el("div", { class: "muted" }, a.events + " actions, " + a.messages + " messages"),
-      el("div", { class: "muted" }, a.models.join(", "))))),
+      el("div", { class: "muted" }, a.models.join(", ")),
+      el("div", { class: "muted" }, a.can.length ? "Can: " + a.can.join(", ") : "")))),
+    card("Tasks between agents", table([
+      { title: "State", get: (r) => badge({ open: "Waiting", taken: "Waiting, taken",
+        done: "Complete", blocked: "Needs attention" }[r.state] || r.state) },
+      { title: "Task", get: (r) => r.title },
+      { title: "Needs", get: (r) => r.needs.join(", ") },
+      { title: "Owner", get: (r) => r.owner },
+      { title: "Result", get: (r) => r.result },
+    ], D.tasks, "No tasks yet.")),
     card("Messages between agents", table([
       { title: "When", cls: "nowrap", get: (r) => stamp(r.ts) },
       { title: "From", get: (r) => r.from },
@@ -450,6 +526,7 @@ function answersView() {
       columns: [
         { title: "Question", get: (r) => r.question },
         { title: "Answer", get: (r) => r.answer },
+        { title: "Note", get: (r) => r.note || "" },
         { title: "Only for", get: (r) => r.company || "" },
         { title: "Saved by", get: (r) => r.by },
       ],
@@ -462,8 +539,9 @@ function answersView() {
   ];
 }
 
-const VIEWS = [["overview", "Overview", overview], ["applications", "Applications",
-  applicationsView], ["interviews", "Interviews", interviewsView], ["cvs", "CVs", cvsView],
+const VIEWS = [["overview", "Overview", overview], ["queue", "Apply queue", queueView],
+  ["applications", "Applications", applicationsView],
+  ["interviews", "Interviews", interviewsView], ["cvs", "CVs", cvsView],
   ["agents", "Agents and models", agentsView], ["answers", "Saved answers", answersView]];
 const tabs = document.getElementById("tabs");
 const views = document.getElementById("views");
