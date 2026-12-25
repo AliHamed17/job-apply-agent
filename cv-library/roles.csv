@@ -1,0 +1,39 @@
+order,role_family,title_words,cv
+1,Validation and verification,"validation, verification, V&V, system test",Hardware_Software_Validation_Engineer
+2,QA and test automation,manual testing,QA_Engineer
+3,QA and test automation,software automation,Software_Automation_Engineer
+4,QA and test automation,title starts with automation engineer,Automation_Engineer
+5,QA and test automation,any other QA or test title,QA_Automation_Engineer
+6,Embedded and firmware,firmware design,Firmware_Design_Engineer
+7,Embedded and firmware,firmware,Firmware_Engineer
+8,Embedded and firmware,"embedded, real-time, BSP, device driver",Embedded_Software_Engineer
+9,Systems and integration,"communication, telecom, RF",Communication_System_Engineer
+10,Systems and integration,system engineer,System_Engineer
+11,Systems and integration,"integration engineer, any other systems title",Systems_and_Hardware_Integration_Engineer
+12,Security,"security, vulnerability",Security_Researcher
+13,Generative AI,"AI engineer, junior or entry level",AI_Engineer_Entry_Level
+14,Generative AI,"AI platform, tools, cloud, MLOps",AI_Tools_Cloud_Developer
+15,Generative AI,AI backend,AI_Backend_Engineer
+16,Generative AI,"generative AI, LLM, agents, any other AI title",AI_Engineer_Experienced
+17,Machine learning,data scientist,Data_Scientist
+18,Machine learning,research engineer,Research_Engineer
+19,Machine learning,"machine learning, deep learning, computer vision",Machine_Learning_Engineer
+20,Algorithms,"algorithm, DSP, signal processing",Algorithm_Engineer
+21,Data analysis,"data analyst, BI",Data_Analyst
+22,DevOps and infrastructure,SONiC or network operating system in the posting,SONiC_Python_Software_Engineer
+23,DevOps and infrastructure,infrastructure,Infrastructure_Engineer
+24,DevOps and infrastructure,"DevOps, SRE, cloud engineer, platform engineer",DevOps_Engineer
+25,Backend,Python,Python_Software_Engineer
+26,Backend,Java,Software_Engineer_Java_OOP_Backend
+27,Backend,cloud,Software_Developer_Cloud
+28,Backend,networking,Software_Developer_Networking
+29,Backend,any other backend or server-side title,Backend_Engineer
+30,General software,full stack,Full_Stack_Engineer
+31,General software,junior or entry level,Junior_Software_Engineer
+32,General software,"tools, tooling, infrastructure",Software_Infrastructure
+33,General software,"software engineer, developer, solutions engineer",Software_Engineer
+34,Research and student roles,PhD position,PhD_Student_Software_Engineering_and_AI_Research
+35,Research and student roles,academic position,Academic
+36,Research and student roles,master's position,Masters_Student_Software_Engineering_and_Machine_Learning
+37,Research and student roles,student or internship,Student_Intern
+38,Research and student roles,applied sciences,Applied_Sciences

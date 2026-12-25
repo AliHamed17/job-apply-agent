@@ -94,6 +94,10 @@ linkedin-smoke-qualification.json
 fit_routing_qualification.json
 .automation_artifacts/
 
+# The CV library holds personal data. Only the general role rules are public.
+/cv-library/*
+!/cv-library/roles.csv
+
 # Local read-only Gmail alert OAuth state (never commit).
 .gmail_oauth.json
 .job-alerts/

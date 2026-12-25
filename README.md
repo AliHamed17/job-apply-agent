@@ -372,6 +372,8 @@ The owner's [encrypted data archive](application-data/README.md) preserves perso
 files and application history in Git LFS. Restore requires the separately held
 key; plaintext profiles, CVs, evidence and credentials are not published.
 
+AI tools working in this repository start with [AGENTS.md](AGENTS.md).
+
 Start with [CODEX_HANDOFF.md](CODEX_HANDOFF.md) to continue an active application
 session. [Private handoff export](docs/private-application-handoff.md) bundles the
 ledger, all configured CVs, profile sources and application steps into a local,

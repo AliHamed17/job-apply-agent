@@ -62,7 +62,7 @@ browser = [
 ]
 # PDF resume text extraction (Phase 9)
 pdf = [
-    "pypdf>=6.14.2,<7",        # primary: pure-Python, no system deps
+    "pypdf>=7.2.0,<8",         # primary: pure-Python, no system deps
     "pdfminer.six>=20221105",  # fallback: layout-aware extraction
 ]
 # PostgreSQL support (Phase 9)
