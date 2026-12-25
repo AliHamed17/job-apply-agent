@@ -39,7 +39,7 @@ from scripts.agent_bridge import (
 from scripts.agent_bridge import _read as _read_claim
 from scripts.agent_bridge import locked as lock_folder
 from scripts.job_mail import applications, classify, company_key, squash
-from scripts.job_rules import find_skills, tenure_found, tenure_span
+from scripts.job_rules import find_skills, is_record, tenure_found, tenure_span
 
 ROLES_CSV = Path(__file__).resolve().parent.parent / "cv-library" / "roles.csv"
 DONE_STATUSES = ("applied", "skip", "closed")
@@ -335,7 +335,7 @@ def check_cv(path: Path, rules: dict) -> dict:
 def cv_warnings(board: Path, item: dict, today: date | None = None) -> list[str]:
     """A tenure line that has aged. The owner decides when CVs change, so this never blocks."""
     rule = load(board, "cv_rules.json", {}).get("tenure")
-    if not rule or "tenure" not in item:
+    if not rule or "tenure" not in item or is_record(item.get("path", "")):
         return []
     expected = tenure_span(rule, today or date.today())
     if item["tenure"] == expected:
@@ -447,7 +447,13 @@ def cv_pick(board: Path, company: str, role: str = "", job_id: str = "") -> dict
         ]
         if own:
             best = max(
-                own, key=lambda i: (not found[i["path"]], not aged[i["path"]], i["modified"])
+                own,
+                key=lambda i: (
+                    not found[i["path"]],
+                    not is_record(i["path"]),
+                    not aged[i["path"]],
+                    i["modified"],
+                ),
             )
             return _picked(best["path"], "made for job", found, aged)
     name = role_cv(role or "software engineer")
