@@ -16,13 +16,13 @@ _FILLED_FORM = """
   <script>var tracking = "beacon";</script>
   <!-- internal comment -->
   <label for="first_name">First Name *</label>
-  <input id="first_name" name="first_name" type="text" value="Ali" required>
+  <input id="first_name" name="first_name" type="text" value="Sam" required>
   <label for="email">Email</label>
-  <input id="email" name="email" type="email" value="ahamed@parallelwireless.com">
+  <input id="email" name="email" type="email" value="sam.sample@example.com">
   <label for="phone">Phone</label>
-  <input id="phone" name="phone" type="tel" value="+972 50 123 4567">
+  <input id="phone" name="phone" type="tel" value="+972 50 000 0000">
   <label for="cover">Cover Letter</label>
-  <textarea id="cover" name="cover">Dear hiring manager, I am Ali and my ID is 123456789.</textarea>
+  <textarea id="cover" name="cover">Dear hiring manager, I am Sam and my ID is 123456789.</textarea>
   <input id="resume" name="resume" type="file" accept=".pdf">
   <p>Reach the recruiter at recruiter@example.com or +1 (555) 867-5309.</p>
   <button type="submit">Submit Application</button>
@@ -32,7 +32,7 @@ _FILLED_FORM = """
 
 def test_sanitizer_drops_every_typed_value():
     out = sanitize_html(_FILLED_FORM)
-    for leaked in ("Ali", "ahamed@parallelwireless.com", "972 50 123 4567", "123456789"):
+    for leaked in ("Sam", "sam.sample@example.com", "972 50 000 0000", "123456789"):
         assert leaked not in out, f"sanitised output leaked {leaked!r}"
     assert "Dear hiring manager" not in out, "textarea body must be dropped"
     assert "SECRET" not in out, "action query string must be dropped"

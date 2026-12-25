@@ -26,6 +26,13 @@ HEBREW_MONTHS = {
     "דצמ": 12,
 }
 
+ENGLISH_MONTHS = {
+    name: number
+    for number, name in enumerate(
+        ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1
+    )
+}
+
 GENERIC_SENDERS = {
     "career",
     "careers",
@@ -131,26 +138,39 @@ def company_key(name: str) -> str:
     return squash(text) or squash(name)
 
 
+def _english_month(word: str) -> int:
+    return ENGLISH_MONTHS.get(word[:3].lower(), 0)
+
+
 def parse_date(token: str, today: date) -> str:
-    """ISO date for the short forms a mail list shows: 17:22, 24/12, 6 ביולי."""
+    """ISO date for the forms a mail list shows: 17:22, 24/12, 24/12/25, Dec 24, 6 ביולי."""
     token = token.strip()
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", token):
         return token
-    if re.fullmatch(r"\d{1,2}:\d{2}", token):
+    if re.fullmatch(r"\d{1,2}:\d{2}(\s?[AaPp][Mm])?", token):
         return today.isoformat()
-    match = re.fullmatch(r"(\d{1,2})/(\d{1,2})", token)
+    year = 0
+    match = re.fullmatch(r"(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2}|\d{4}))?", token)
     if match:
         day, month = int(match[1]), int(match[2])
+        if month > 12 >= day:  # month first, as an American mail list shows it
+            day, month = month, day
+        if match[3]:
+            year = int(match[3]) + (2000 if len(match[3]) == 2 else 0)
+    elif match := re.fullmatch(r"([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?", token):
+        month, day, year = _english_month(match[1]), int(match[2]), int(match[3] or 0)
+    elif match := re.fullmatch(r"(\d{1,2})\s+([A-Za-z]{3,9})\.?(?:,?\s+(\d{4}))?", token):
+        day, month, year = int(match[1]), _english_month(match[2]), int(match[3] or 0)
     else:
         match = re.match(r"(\d{1,2})\s+ב?(\D+)", token)
-        month = 0
-        if match:
-            word = match[2]
-            month = next((num for key, num in HEBREW_MONTHS.items() if key in word), 0)
-        if not match or not month:
+        if not match:
             return ""
         day = int(match[1])
-    year = today.year if (month, day) <= (today.month, today.day) else today.year - 1
+        month = next((num for key, num in HEBREW_MONTHS.items() if key in match[2]), 0)
+    if not month:
+        return ""
+    if not year:
+        year = today.year if (month, day) <= (today.month, today.day) else today.year - 1
     try:
         return date(year, month, day).isoformat()
     except ValueError:
@@ -173,6 +193,9 @@ def clean_sender(sender: str) -> str:
 def _tidy(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip(" !.,:|-@")
 
+
+# Apple's receipt never says "application", so it needs its own rule.
+APPLE_RECEIPT = re.compile(r"thanks for your interest in apple\.?", re.IGNORECASE)
 
 ROLE_AT_COMPANY = [
     r"^(?P<company>[\w.]+)\s*\|?\s*(?:Thanks for applying to|Thank you for your interest in) "
@@ -216,6 +239,8 @@ COMPANY_ONLY = [
 def extract(sender: str, subject: str) -> tuple[str, str]:
     """(company, role) as far as the sender and subject show them."""
     subject = re.sub(r"\s+", " ", subject).strip()
+    if APPLE_RECEIPT.fullmatch(subject):
+        return "Apple", ""
     from_sender = clean_sender(sender)
     company, role = _from_subject(sender, subject, from_sender)
     if from_sender and company and squash(from_sender).startswith(squash(company)):
@@ -270,6 +295,8 @@ def kind_of(sender: str, subject: str, hint: str = "") -> str:
     low = subject.casefold()
     if "security code" in low or "verification code" in low:
         return "code"
+    if APPLE_RECEIPT.fullmatch(low):
+        return "applied"
     if "was viewed by" in low or hint == "V":
         return "viewed"
     if low.strip(" !.") == "keep track of your application":

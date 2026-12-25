@@ -199,14 +199,23 @@ jobs:
           api/routes/realign.py api/routes/runtime.py
           scripts/evaluate_v4_local_model_qualification.py
           scripts/build_v4_local_model_material_fixtures.py
+      - name: Typed job hub
+        run: >
+          mypy --follow-imports=skip --ignore-missing-imports
+          scripts/agent_bridge.py scripts/job_commands.py scripts/job_dashboard.py
+          scripts/job_find.py scripts/job_forms.py scripts/job_hub.py
+          scripts/job_insights.py scripts/job_leads.py scripts/job_mail.py
+          scripts/job_mcp.py scripts/job_rules.py scripts/job_tasks.py
       - name: PostgreSQL migrations
         run: |
           alembic upgrade head
           alembic downgrade 003_v2_tables
           alembic upgrade head
       - name: Tests
+        id: tests
         run: pytest -q --cov=api --cov=core --cov=profile --cov=worker --cov-report=term-missing
       - name: Offline quality contract
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         run: |
           python scripts/evaluate_v4_quality.py --check
           python scripts/build_adapter_qualification_matrix.py --check
@@ -221,6 +230,7 @@ jobs:
             docs/qualification/v5-fit-routing.json \
             docs/qualification/v5-fit-routing.md
       - name: Exact local-model qualification artifact
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         run: |
           python scripts/build_v4_local_model_material_fixtures.py
           python scripts/evaluate_v4_local_model_qualification.py \
@@ -231,8 +241,10 @@ jobs:
             docs/qualification/v4-local-model-qualification.json \
             docs/qualification/v4-local-model-qualification.md
       - name: Dependency audit
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         run: pip-audit . --timeout 60
       - name: Static security scan
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         run: >
           bandit -q -lll
           api/main.py api/routes/applications.py api/routes/automation.py
@@ -296,6 +308,7 @@ jobs:
           worker/control_plane_runner.py worker/submission_commands.py
           worker/task_dispatch.py worker/tasks.py
       - name: Compose validation
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         run: cp .env.example .env && docker compose config --quiet
 
   control-plane-privacy:

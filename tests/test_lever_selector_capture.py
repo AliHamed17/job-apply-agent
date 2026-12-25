@@ -18,7 +18,7 @@ _FILLED_FORM = """
     <label>
       <div class="application-label">Full name<span class="required">*</span></div>
       <div class="application-field">
-        <input type="text" data-qa="name-input" name="name" value="Ali Hamed" required>
+        <input type="text" data-qa="name-input" name="name" value="Sam Sample" required>
       </div>
     </label>
   </li>
@@ -26,7 +26,7 @@ _FILLED_FORM = """
     <label>
       <div class="application-label">Email</div>
       <div class="application-field">
-        <input name="email" data-qa="email-input" type="email" value="ali.h.10j@gmail.com">
+        <input name="email" data-qa="email-input" type="email" value="sam.sample@example.com">
       </div>
     </label>
   </li>
@@ -34,7 +34,7 @@ _FILLED_FORM = """
     <label>
       <div class="application-label">Phone</div>
       <div class="application-field">
-        <input name="phone" data-qa="phone-input" type="tel" value="+972 53 339 2826">
+        <input name="phone" data-qa="phone-input" type="tel" value="+972 50 000 0000">
       </div>
     </label>
   </li>
@@ -46,7 +46,7 @@ _FILLED_FORM = """
 
 def test_sanitizer_drops_every_typed_value():
     out = sanitize_html(_FILLED_FORM)
-    for leaked in ("Ali Hamed", "ali.h.10j@gmail.com", "972 53 339 2826"):
+    for leaked in ("Sam Sample", "sam.sample@example.com", "972 50 000 0000"):
         assert leaked not in out, f"sanitised output leaked {leaked!r}"
     assert "tracking" not in out and "internal comment" not in out
 
