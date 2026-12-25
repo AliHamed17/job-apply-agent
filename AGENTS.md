@@ -14,6 +14,9 @@ applications share this repository. Read this file first.
 ## Work together
 
 Claim each job on the private board before applying, and record the result after.
+Before opening a form, run `brief` for the job: it says whether to apply, which CV to
+send and which saved answers to use. After sending, record it with `applied`.
+[docs/job-hub.md](docs/job-hub.md) explains the database, messages and dashboard.
 [docs/agent-bridge.md](docs/agent-bridge.md) explains the board and how runs improve.
 [docs/auto-apply-roadmap.md](docs/auto-apply-roadmap.md) lists what to build next.
 
