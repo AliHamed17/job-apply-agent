@@ -228,11 +228,35 @@ def is_record(path: str) -> bool:
     return any(part.startswith("Monthly_Updates") for part in path.split("/")[:-1])
 
 
+def _loose(words: str) -> str:
+    """A pattern for ``words`` that does not care where the spaces are."""
+    return r"\s*".join(map(re.escape, "".join(words.split())))
+
+
+def tenure_sentences(rule: dict) -> list[re.Pattern]:
+    """One pattern for each way the owner's CVs say the time in the current job.
+
+    ``text`` is the sentence and ``also`` lists other phrasings, each with ``{span}`` where the
+    duration stands. The group ``span`` is that duration and the groups after it are its words.
+    The same words about an earlier job do not match. Spaces are optional because justified
+    PDF lines draw each space as a gap, not as a character.
+    """
+    number = r"(\d{1,2}|" + "|".join(NUMBERS) + r")"
+    years = rf"{number}\s*(years?)(?:\s*(and)\s*{number}\s*(months?))?"
+    span = rf"(?P<span>{years}|{number}\s*(months?))"
+    patterns = []
+    for template in [rule["text"], *rule.get("also", [])]:
+        before, _, after = template.partition("{span}")
+        parts = [_loose(before), span, _loose(after)]
+        patterns.append(re.compile(r"\s*".join(part for part in parts if part), re.IGNORECASE))
+    return patterns
+
+
 def tenure_found(rule: dict, text: str) -> str:
-    """The span a CV states in the owner's tenure sentence, or an empty string."""
-    number = r"(?:\d{1,2}|" + "|".join(NUMBERS) + r")"
-    span = rf"({number}\s+years?(?:\s+and\s+{number}\s+months?)?|{number}\s+months?)"
-    before, _, after = rule["text"].partition("{span}")
-    pattern = re.escape(before.casefold()) + span + re.escape(after.casefold())
-    match = re.search(pattern, " ".join((text or "").casefold().split()))
-    return " ".join(match[1].split()) if match else ""
+    """The span a CV states in the owner's tenure sentence, or an empty string.
+
+    When its phrasings disagree, every span is returned, joined by `` / ``.
+    """
+    low = " ".join((text or "").casefold().split())
+    spans = [match["span"] for pattern in tenure_sentences(rule) for match in pattern.finditer(low)]
+    return " / ".join(dict.fromkeys(spans))
