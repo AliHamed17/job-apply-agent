@@ -466,8 +466,9 @@ def cv_pick(board: Path, company: str, role: str = "", job_id: str = "") -> dict
             key=lambda i: (
                 "Older" in i["path"],
                 bool(found[i["path"]]),
+                # A kept copy is never called old, so it must rank below the live file first.
+                is_record(i["path"]) or "Monthly" in i["path"],
                 bool(aged[i["path"]]),
-                "Monthly" in i["path"],
                 # The shortest name is the plain one: fewer extra words before the role.
                 len(i["path"].rsplit("/", 1)[-1].split(f"_{name}_CV")[0]),
                 i["path"],
