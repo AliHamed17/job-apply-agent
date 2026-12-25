@@ -560,6 +560,21 @@ def test_reply_times():
     stats = job_insights.stats(apps, TODAY)
     assert (stats["median_days_to_rejection"], stats["quiet"]) == (10, 1)
     assert stats["months"][-1] == {"month": "2026-12", "applied": 3, "rejected": 2, "positive": 1}
+    saved = [
+        {"company": "Acme", "date": "2026-09-15"},
+        {"company": "Acme", "date": "2026-12-21"},  # the mail already shows this one
+        {"company": "Other", "date": "2026-12-01"},
+        {"company": "Acme", "date": ""},
+    ]
+    months = job_insights.stats(apps, TODAY, saved)["months"]
+    assert [m["positive"] for m in months] == [1, 1]
+
+
+def test_an_apple_receipt_is_an_application():
+    record = job_mail.classify(
+        "13 Dec|Apple Worldwide Rec.|Thanks for your interest in Apple.", TODAY
+    )
+    assert (record["kind"], record["company"]) == ("applied", "Apple")
 
 
 def test_follow_ups_are_drafts(board):
