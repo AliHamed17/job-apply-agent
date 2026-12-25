@@ -13,9 +13,11 @@ applications share this repository. Read this file first.
 
 ## Work together
 
+Start a run with `daily`: it lists messages, your tasks and the jobs to apply to.
 Claim each job on the private board before applying, and record the result after.
 Before opening a form, run `brief` for the job: it says whether to apply, which CV to
-send and which saved answers to use. After sending, record it with `applied`.
+send and which saved answers to use. Pass the form's labels to `fill`. After sending,
+record it with `applied`. Hand work you cannot do to another tool with `task-add`.
 [docs/job-hub.md](docs/job-hub.md) explains the database, messages and dashboard.
 [docs/agent-bridge.md](docs/agent-bridge.md) explains the board and how runs improve.
 [docs/auto-apply-roadmap.md](docs/auto-apply-roadmap.md) lists what to build next.
@@ -38,7 +40,8 @@ explains where the files are and how a new CV is filed.
 - Do not automate LinkedIn applications. The owner does those by hand.
 - Check the application logs and the mailbox for an earlier application before
   sending a new one.
-- Leave passwords, sign-in codes, robot checks and consent boxes to the owner.
+- Leave passwords, sign-in codes and robot checks to the owner. Leave consent boxes to
+  the owner too, unless the private profile allows ticking required privacy boxes.
 - Use only facts from the owner's profile and CVs. Never invent an answer.
 
 [CODEX_HANDOFF.md](CODEX_HANDOFF.md) covers the browser batch tool and its ledger.
