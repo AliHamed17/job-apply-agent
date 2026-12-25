@@ -134,7 +134,9 @@ def collect(board: Path, now: datetime | None = None) -> dict:
         "queue": _queue(board, now.date()),
         "tasks": list(job_tasks.state(board).values()),
         "followups": job_insights.followups(board, now.date()),
-        "insights": job_insights.stats(apps, now.date()),
+        "insights": job_insights.stats(
+            apps, now.date(), job_hub.load(board, "interviews.json", [])
+        ),
         "health": job_commands.doctor(board)["problems"],
         "events": events[::-1][:200],
         "messages": messages[::-1][:100],
