@@ -1,20 +1,24 @@
 """Build a one-file dashboard from the private job database.
 
     python -m scripts.job_dashboard --board DIR --out DIR/dashboard.html
+    python -m scripts.job_dashboard --board DIR --serve
 
+``--serve`` rebuilds the page on every request and answers only this computer.
 The page holds personal data. Keep it out of this repository and do not publish it.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from scripts import job_commands, job_hub, job_insights, job_leads, job_tasks
+from scripts import job_commands, job_hub, job_insights, job_leads, job_monitor, job_tasks
 from scripts.agent_bridge import BridgeError
 from scripts.job_mail import applications, company_key
 
@@ -92,6 +96,17 @@ def cv_history(board: Path) -> list[dict]:
     ]
 
 
+def mail_rows(records: list[dict]) -> list[dict]:
+    """Every job email, newest first. Sign-in code emails are left out."""
+    keys = ("date", "company", "role", "kind", "subject")
+    rows = [
+        {key: record.get(key, "") for key in keys}
+        for record in records
+        if record["category"] == "job" and record["kind"] != "code"
+    ]
+    return sorted(rows, key=lambda row: row["date"], reverse=True)
+
+
 def _queue(board: Path, today: date) -> dict:
     try:
         return job_leads.queue(board, limit=200, today=today)
@@ -142,6 +157,8 @@ def collect(board: Path, now: datetime | None = None) -> dict:
         "messages": messages[::-1][:100],
         "answers": job_hub.load(board, "answers.json", []),
         "notes": job_hub.load(board, "notes.json", []),
+        "monitor": job_monitor.status(board, now),
+        "mail": mail_rows(records),
     }
 
 
@@ -164,14 +181,58 @@ def build(board: Path, out: Path) -> Path:
     return out
 
 
+def server(board: Path, port: int) -> ThreadingHTTPServer:
+    """A page that is rebuilt on every request, for this computer only."""
+    if not (board / "hub").is_dir():
+        raise BridgeError(f"No database in {board}.")
+
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - the name the standard library calls
+            # Another site's script must not reach this page under a name it controls.
+            own = self.server.server_address[1]
+            if self.headers.get("Host", "").lower() not in {f"127.0.0.1:{own}", f"localhost:{own}"}:
+                self.send_error(403)
+                return
+            if self.path.split("?")[0] != "/":
+                self.send_error(404)
+                return
+            try:
+                body = render(collect(board)).encode("utf-8")
+            except (BridgeError, OSError, ValueError, KeyError) as error:
+                self.send_error(500, explain=f"The page could not be built: {type(error).__name__}")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Page)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the private job dashboard.")
     parser.add_argument("--board", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--out", type=Path)
+    target.add_argument("--serve", action="store_true", help="live page on this computer")
+    parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args(argv)
     try:
+        if args.serve:
+            with server(args.board, args.port) as page:
+                print(f"http://127.0.0.1:{page.server_address[1]}/  (Ctrl+C stops it)", flush=True)
+                with contextlib.suppress(KeyboardInterrupt):
+                    page.serve_forever()
+            return 0
         print(build(args.board, args.out))
-    except BridgeError as error:
+    except (BridgeError, OSError) as error:
         print(error, file=sys.stderr)
         return 1
     return 0
