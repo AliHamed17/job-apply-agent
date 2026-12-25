@@ -166,7 +166,8 @@ def run(args: argparse.Namespace):
     if command == "followups":
         return job_insights.followups(board)
     if command == "insights":
-        return job_insights.stats(applications(job_hub.mail_records(board)))
+        apps = applications(job_hub.mail_records(board))
+        return job_insights.stats(apps, interviews=job_hub.load(board, "interviews.json", []))
     if command == "register":
         return job_tasks.register(board, args.agent, args.model, args.can)
     if command == "tasks":
