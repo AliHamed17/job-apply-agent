@@ -14,7 +14,7 @@ import os
 import sys
 from pathlib import Path
 
-from scripts import job_forms, job_hub, job_leads, job_tasks
+from scripts import job_forms, job_hub, job_leads, job_monitor, job_tasks
 from scripts.agent_bridge import BLOCK_REASONS, BridgeError, claim, finish
 
 MODERN = "2026-07-28"
@@ -46,9 +46,10 @@ def _daily(board: Path, a: dict):
 # name: (what it does, required arguments, optional arguments, call)
 TOOLS = {
     "daily": (
-        "Start a run: messages, tasks, jobs to apply to and what waits for the owner.",
+        "Start a run: messages, tasks, jobs to apply to and what waits for the owner. "
+        "With library, the CVs are rescanned and moved to the new month when due.",
         {"agent": TEXT},
-        {"model": TEXT, "can": TEXT},
+        {"model": TEXT, "can": TEXT, "library": TEXT, "dashboard": TEXT},
         _daily,
     ),
     "brief": (
@@ -56,6 +57,12 @@ TOOLS = {
         {"company": TEXT},
         {"job_id": TEXT, "role": TEXT},
         lambda b, a: job_hub.brief(b, **a),
+    ),
+    "monitor": (
+        "How every stage is doing and when it last worked.",
+        {},
+        {},
+        lambda b, a: job_monitor.status(b),
     ),
     "queue": (
         "Jobs to apply to, best first.",
