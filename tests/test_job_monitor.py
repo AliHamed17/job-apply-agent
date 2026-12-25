@@ -98,14 +98,33 @@ def test_the_next_month_can_start_early():
 @pytest.mark.parametrize("line", [PLAIN, JUSTIFIED])
 def test_only_the_month_changes(line):
     data = cv(line)
-    out = job_cvupdate.rewrite(data, OLD, NEW)
+    out = job_cvupdate.rewrite(data, job_rules.tenure_sentences(RULE), NEW)
     assert words(out) == words(data).replace("four months", "five months")
     assert job_cvupdate._text(out)[1] == ["https://example.com/me"]
 
 
 def test_a_letter_the_font_never_drew_stops_the_rewrite():
     with pytest.raises(job_cvupdate.CvError, match="not in that font"):
-        job_cvupdate.rewrite(pdf(PLAIN), OLD, NEW)
+        job_cvupdate.rewrite(pdf(PLAIN), job_rules.tenure_sentences(RULE), NEW)
+
+
+def test_a_word_with_no_shared_letters_keeps_its_place():
+    data = pdf(JUSTIFIED.replace("four", "five"), "(Expert in six drives) Tj")
+    out = job_cvupdate.rewrite(data, job_rules.tenure_sentences(RULE), "two years and six months")
+    assert words(out) == words(data).replace("five months", "six months")
+
+
+def test_the_same_words_about_another_job_stay():
+    earlier = "(Before that: two years and four months elsewhere.) Tj"
+    also = "(Engineer at Example with two years and four months of work.) Tj"
+    data = pdf(PLAIN, earlier, also, "(Developer, drive) Tj")
+    rule = {**RULE, "also": ["Example with {span} of work"]}
+    out = words(job_cvupdate.rewrite(data, job_rules.tenure_sentences(rule), NEW))
+    assert "Two years and five months at Example." in out
+    assert "two years and four months elsewhere" in out
+    assert "with two years and five months of work" in out
+    assert job_rules.tenure_found(rule, out) == NEW
+    assert job_rules.tenure_found(rule, f"{OLD} at Example, {NEW} at Example") == f"{OLD} / {NEW}"
 
 
 # --- the library ---
