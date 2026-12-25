@@ -186,6 +186,15 @@ def test_sent_copies_are_never_called_old(board):
     assert job_hub.cv_warnings(board, {**item, "path": "Master_CVs/x.pdf"}, TODAY)
 
 
+def test_the_live_general_cv_wins_over_a_kept_copy(board):
+    rules(board)
+    name = "Sam_Software_Engineer_CV.pdf"
+    paths = (f"Master_CVs/{name}", f"Monthly_Updates/2026-11/{name}")
+    base = {"company": "", "job_id": "", "problems": [], "tenure": OLD, "modified": "2026-11-30"}
+    job_hub.save(board, "cv_index.json", [{**base, "path": path} for path in paths])
+    assert job_hub.cv_pick(board, "Example")["cv"] == paths[0]
+
+
 def daily(board, folder) -> dict:
     words = ["--board", str(board), "daily", "--agent", "codex", "--library", str(folder)]
     return job_commands.run(job_hub._parser().parse_args(words))
