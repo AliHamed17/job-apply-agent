@@ -48,9 +48,12 @@ def stats(
     waits = []
     months: dict[str, dict] = {}
     for number, app in enumerate(apps):
-        month = months.setdefault(app["applied"][:7], {"applied": 0, "rejected": 0, "positive": 0})
+        empty = {"applied": 0, "rejected": 0, "positive": 0, "both": 0}
+        month = months.setdefault(app["applied"][:7], empty)
         month["applied"] += 1
         month["positive"] += number in met
+        # Rejected after a test or interview: counted in both columns above.
+        month["both"] += number in met and app["status"] == "rejected"
         if app["status"] == "rejected":
             month["rejected"] += 1
             try:

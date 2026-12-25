@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 DEFAULT_RULES = {
     "skip_titles": ["staff", "principal", "lead", "manager", "director", "head of", "vp", "chief"]
@@ -201,7 +201,12 @@ def _count(value: int, unit: str) -> str:
 
 
 def tenure_span(rule: dict, today: date) -> str:
-    """For example ``two years and five months``, one month after the rule's ``as_of``."""
+    """For example ``two years and five months``, one month after the rule's ``as_of``.
+
+    With ``early_days`` the next month's words count already in the last days of a month,
+    so the CVs are ready before the month turns.
+    """
+    today = today + timedelta(days=int(rule.get("early_days", 0)))
     year, month = (int(part) for part in rule["as_of"].split("-")[:2])
     total = rule["years"] * 12 + rule["months"] + (today.year - year) * 12 + today.month - month
     years, months = divmod(max(total, 0), 12)
@@ -211,11 +216,47 @@ def tenure_span(rule: dict, today: date) -> str:
     return " and ".join(parts)
 
 
+def tenure_changes_on(rule: dict, today: date) -> date:
+    """The next day on which ``tenure_span`` gives different words."""
+    early = timedelta(days=int(rule.get("early_days", 0)))
+    month = ((today + early).replace(day=1) + timedelta(days=32)).replace(day=1)
+    return month - early
+
+
+def is_record(path: str) -> bool:
+    """A CV kept as it was sent in a past month. It is never rewritten or called old."""
+    return any(part.startswith("Monthly_Updates") for part in path.split("/")[:-1])
+
+
+def _loose(words: str) -> str:
+    """A pattern for ``words`` that does not care where the spaces are."""
+    return r"\s*".join(map(re.escape, "".join(words.split())))
+
+
+def tenure_sentences(rule: dict) -> list[re.Pattern]:
+    """One pattern for each way the owner's CVs say the time in the current job.
+
+    ``text`` is the sentence and ``also`` lists other phrasings, each with ``{span}`` where the
+    duration stands. The group ``span`` is that duration and the groups after it are its words.
+    The same words about an earlier job do not match. Spaces are optional because justified
+    PDF lines draw each space as a gap, not as a character.
+    """
+    number = r"(\d{1,2}|" + "|".join(NUMBERS) + r")"
+    years = rf"{number}\s*(years?)(?:\s*(and)\s*{number}\s*(months?))?"
+    span = rf"(?P<span>{years}|{number}\s*(months?))"
+    patterns = []
+    for template in [rule["text"], *rule.get("also", [])]:
+        before, _, after = template.partition("{span}")
+        parts = [_loose(before), span, _loose(after)]
+        patterns.append(re.compile(r"\s*".join(part for part in parts if part), re.IGNORECASE))
+    return patterns
+
+
 def tenure_found(rule: dict, text: str) -> str:
-    """The span a CV states in the owner's tenure sentence, or an empty string."""
-    number = r"(?:\d{1,2}|" + "|".join(NUMBERS) + r")"
-    span = rf"({number}\s+years?(?:\s+and\s+{number}\s+months?)?|{number}\s+months?)"
-    before, _, after = rule["text"].partition("{span}")
-    pattern = re.escape(before.casefold()) + span + re.escape(after.casefold())
-    match = re.search(pattern, " ".join((text or "").casefold().split()))
-    return " ".join(match[1].split()) if match else ""
+    """The span a CV states in the owner's tenure sentence, or an empty string.
+
+    When its phrasings disagree, every span is returned, joined by `` / ``.
+    """
+    low = " ".join((text or "").casefold().split())
+    spans = [match["span"] for pattern in tenure_sentences(rule) for match in pattern.finditer(low)]
+    return " / ".join(dict.fromkeys(spans))

@@ -206,6 +206,7 @@ jobs:
           scripts/job_find.py scripts/job_forms.py scripts/job_hub.py
           scripts/job_insights.py scripts/job_leads.py scripts/job_mail.py
           scripts/job_mcp.py scripts/job_rules.py scripts/job_tasks.py
+          scripts/job_cvupdate.py scripts/job_monitor.py
       - name: PostgreSQL migrations
         run: |
           alembic upgrade head

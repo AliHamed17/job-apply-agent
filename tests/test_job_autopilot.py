@@ -559,7 +559,8 @@ def test_reply_times():
     ]
     stats = job_insights.stats(apps, TODAY)
     assert (stats["median_days_to_rejection"], stats["quiet"]) == (10, 1)
-    assert stats["months"][-1] == {"month": "2026-12", "applied": 3, "rejected": 2, "positive": 1}
+    last = {"month": "2026-12", "applied": 3, "rejected": 2, "positive": 1, "both": 0}
+    assert stats["months"][-1] == last
     saved = [
         {"company": "Acme", "date": "2026-09-15"},
         {"company": "Acme", "date": "2026-12-21"},  # the mail already shows this one
