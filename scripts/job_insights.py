@@ -20,13 +20,37 @@ def _days(start: str, end: date) -> int | None:
         return None
 
 
-def stats(apps: list[dict], today: date | None = None) -> dict:
+def _met(apps: list[dict], interviews: list[dict]) -> set[int]:
+    """Which applications led to a test or an interview.
+
+    Interview mails often come from a person, so the mail alone misses most of them. The
+    saved interview list fills that in: each dated entry counts for the last application
+    to that company before it.
+    """
+    met = {i for i, app in enumerate(apps) if app["status"] in {"interview", "assessment"}}
+    for item in interviews:
+        who, when = company_key(item.get("company", "")), item.get("date", "")
+        earlier = [
+            i
+            for i, app in enumerate(apps)
+            if company_key(app["company"]) == who and app["applied"] <= when
+        ]
+        if earlier and not met.intersection(earlier):
+            met.add(max(earlier, key=lambda i: apps[i]["applied"]))
+    return met
+
+
+def stats(
+    apps: list[dict], today: date | None = None, interviews: list[dict] | None = None
+) -> dict:
     today = today or date.today()
+    met = _met(apps, interviews or [])
     waits = []
     months: dict[str, dict] = {}
-    for app in apps:
+    for number, app in enumerate(apps):
         month = months.setdefault(app["applied"][:7], {"applied": 0, "rejected": 0, "positive": 0})
         month["applied"] += 1
+        month["positive"] += number in met
         if app["status"] == "rejected":
             month["rejected"] += 1
             try:
@@ -36,8 +60,6 @@ def stats(apps: list[dict], today: date | None = None) -> dict:
             # Zero days usually means only the rejection mail was found.
             if waited:
                 waits.append(waited)
-        elif app["status"] in {"interview", "assessment"}:
-            month["positive"] += 1
     quiet = [
         a
         for a in apps
