@@ -18,6 +18,8 @@ Claim each job on the private board before applying, and record the result after
 Before opening a form, run `brief` for the job: it says whether to apply, which CV to
 send and which saved answers to use. Pass the form's labels to `fill`. After sending,
 record it with `applied`. Hand work you cannot do to another tool with `task-add`.
+Pass `--library` to `daily`: it rescans the CVs and, when the owner turned it on, moves the
+time-in-current-job sentence to the new month. `monitor` says which stage is late.
 [docs/job-hub.md](docs/job-hub.md) explains the database, messages and dashboard.
 [docs/agent-bridge.md](docs/agent-bridge.md) explains the board and how runs improve.
 [docs/auto-apply-roadmap.md](docs/auto-apply-roadmap.md) lists what to build next.
@@ -30,8 +32,10 @@ record it with `applied`. Hand work you cannot do to another tool with `task-add
 3. Otherwise use the first matching row of
    [cv-library/roles.csv](cv-library/roles.csv), from top to bottom.
 
-Send CV files exactly as they are. [docs/cv-library.md](docs/cv-library.md)
-explains where the files are and how a new CV is filed.
+Send CV files exactly as they are. The one change a tool may make by itself is the
+time-in-current-job sentence, and only with `cv-update`, which keeps the originals. Every
+other change to a CV needs the owner. [docs/cv-library.md](docs/cv-library.md) explains
+where the files are and how a new CV is filed.
 
 ## Apply
 
@@ -45,6 +49,15 @@ explains where the files are and how a new CV is filed.
 - Use only facts from the owner's profile and CVs. Never invent an answer.
 
 [CODEX_HANDOFF.md](CODEX_HANDOFF.md) covers the browser batch tool and its ledger.
+
+## Change the code
+
+- The job tools are `scripts/job_*.py`. Each has one job; `job_hub.py` holds the store and
+  the command line, `job_commands.py` the commands that combine them.
+- Before a pull request, run `ruff check` and `ruff format --check` on the files you
+  touched, the `Typed job hub` mypy command from `.github/workflows/ci.yml`, and
+  `pytest tests/test_job_*.py`.
+- Tests use invented names and numbers. Real data stays on the private board.
 
 ## What may be committed
 
