@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Job search dashboard</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10); --hover: rgba(11,11,11,0.04);
+  --s1: #257de0; --s2: #f47230;
+  --good: #0aac23; --warn: #fbb315; --serious: #f18a59; --crit: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --hover: rgba(255,255,255,0.05); --s1: #338ced; --s2: #e76624;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+  --hover: rgba(255,255,255,0.05); --s1: #338ced; --s2: #e76624;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 20px 16px 48px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 10px; }
+.sub { color: var(--ink2); margin: 4px 0 14px; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border);
+  margin-bottom: 16px; }
+nav button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--ink2);
+  padding: 8px 12px; font: inherit; cursor: pointer; }
+nav button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--s1);
+  font-weight: 600; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 14px 16px; margin-bottom: 14px; min-width: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px;
+  margin-bottom: 14px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 14px; }
+.tile .label { color: var(--ink2); font-size: 12px; }
+.tile .value { font-size: 26px; font-weight: 600; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--border);
+  vertical-align: top; }
+th { color: var(--ink2); font-weight: 600; font-size: 12px; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.nowrap { white-space: nowrap; }
+a { color: var(--s1); }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+input[type="search"], select, button.plain { font: inherit; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--axis); border-radius: 6px;
+  padding: 5px 9px; }
+button.plain { cursor: pointer; }
+.muted { color: var(--ink2); }
+.badge { display: inline-flex; gap: 5px; align-items: baseline; white-space: nowrap; }
+.badge i { font-style: normal; font-weight: 700; }
+.good i { color: var(--good); } .warn i { color: var(--warn); }
+.serious i { color: var(--serious); } .crit i { color: var(--crit); } .none i { color: var(--ink2); }
+.needs { list-style: none; margin: 0; padding: 0; }
+.needs li { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.needs li:last-child { border-bottom: 0; }
+.needs .who { min-width: 90px; font-weight: 600; }
+.legend { display: flex; gap: 16px; color: var(--ink2); font-size: 12px; margin-bottom: 4px; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px;
+  border-radius: 2px; margin-right: 6px; }
+.legend .a::before { background: var(--s1); }
+.legend .b::before { background: var(--s2); }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { fill: var(--ink2); font-size: 11px; }
+svg text.val { fill: var(--ink); }
+.a-fill { fill: var(--s1); } .b-fill { fill: var(--s2); }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.baseline { stroke: var(--axis); stroke-width: 1; }
+.hit { fill: transparent; }
+.hit:hover, .hit:focus { fill: var(--hover); outline: none; }
+#tip { position: fixed; pointer-events: none; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--axis); border-radius: 8px; padding: 6px 10px; font-size: 12px;
+  white-space: pre; display: none; z-index: 5; }
+.agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px;
+  margin-bottom: 14px; }
+.agents .tile b { display: block; }
+code { font-size: 12px; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Job search dashboard</h1>
+  <p class="sub" id="built"></p>
+  <nav id="tabs" role="tablist"></nav>
+  <main id="views"></main>
+</div>
+<div id="tip" role="status"></div>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const SVG = "http://www.w3.org/2000/svg";
+const tip = document.getElementById("tip");
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, value);
+  for (const child of children) if (child !== null && child !== undefined) node.append(child);
+  return node;
+}
+function svg(tag, attrs, text) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+const fmt = (n) => Number(n).toLocaleString("en-US");
+const day = (s) => s ? new Date(s.slice(0, 10) + "T00:00:00Z").toLocaleDateString("en-GB",
+  { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
+const stamp = (s) => s ? day(s) + " " + String(s).slice(11, 16) + " UTC" : "";
+
+function badge(label) {
+  const low = String(label).toLowerCase();
+  const [kind, mark] = low.includes("reject") ? ["crit", "✕"]
+    : low.includes("unread") || low.startsWith("needs") ? ["serious", "!"]
+    : low.includes("wait") || low === "to apply" ? ["warn", "…"]
+    : /applied|complete|offer|passed|submitted|feedback/.test(low) ? ["good", "✓"]
+    : ["none", "–"];
+  return el("span", { class: "badge " + kind }, el("i", {}, mark), label);
+}
+function link(url) {
+  if (!String(url).startsWith("https://")) return "";
+  return el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, "Open");
+}
+
+function table(columns, rows, empty) {
+  if (!rows.length) return el("p", { class: "muted" }, empty || "Nothing recorded yet.");
+  const head = el("tr", {}, ...columns.map((c) => el("th", { class: c.cls || "" }, c.title)));
+  const body = rows.map((row) => el("tr", {},
+    ...columns.map((c) => el("td", { class: c.cls || "" }, c.get(row)))));
+  return el("div", { class: "scroll" },
+    el("table", {}, el("thead", {}, head), el("tbody", {}, ...body)));
+}
+
+// A table with search, optional drop-downs and "show more".
+function listing({ columns, rows, search, filters = [], page = 50 }) {
+  const box = el("input", { type: "search", placeholder: "Search", "aria-label": "Search" });
+  const picks = filters.map((f) => {
+    const values = [...new Set(rows.map(f.get).filter(Boolean))].sort();
+    const select = el("select", { "aria-label": f.title }, el("option", { value: "" }, f.title));
+    for (const v of values) select.append(el("option", { value: v }, v));
+    return { f, select };
+  });
+  const count = el("span", { class: "muted" });
+  const holder = el("div");
+  const more = el("button", { class: "plain", type: "button" }, "Show more");
+  let shown = page;
+  function draw() {
+    const q = box.value.trim().toLowerCase();
+    const hits = rows.filter((r) => (!q || search(r).toLowerCase().includes(q)) &&
+      picks.every((p) => !p.select.value || p.f.get(r) === p.select.value));
+    holder.replaceChildren(table(columns, hits.slice(0, shown), "No matches."));
+    count.textContent = fmt(Math.min(shown, hits.length)) + " of " + fmt(hits.length);
+    more.hidden = hits.length <= shown;
+  }
+  box.addEventListener("input", () => { shown = page; draw(); });
+  for (const p of picks) p.select.addEventListener("change", () => { shown = page; draw(); });
+  more.addEventListener("click", () => { shown += page; draw(); });
+  draw();
+  return el("div", {},
+    el("div", { class: "controls" }, box, ...picks.map((p) => p.select), count), holder, more);
+}
+
+function card(title, ...children) {
+  return el("section", { class: "card" }, el("h2", {}, title), ...children);
+}
+function tiles(items) {
+  return el("div", { class: "tiles" }, ...items.map(([label, value]) =>
+    el("div", { class: "tile" }, el("div", { class: "label" }, label),
+      el("div", { class: "value" }, fmt(value)))));
+}
+
+function showTip(event, text) {
+  tip.textContent = text;
+  tip.style.display = "block";
+  const box = event.target.getBoundingClientRect();
+  const x = event.clientX || box.x + box.width / 2;
+  const y = event.clientY || box.y;
+  tip.style.left = Math.min(x + 12, window.innerWidth - tip.offsetWidth - 8) + "px";
+  tip.style.top = Math.max(8, y - tip.offsetHeight - 10) + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+function hover(node, text) {
+  node.addEventListener("mousemove", (e) => showTip(e, text));
+  node.addEventListener("focus", (e) => showTip(e, text));
+  node.addEventListener("mouseleave", hideTip);
+  node.addEventListener("blur", hideTip);
+}
+
+// Column with a rounded top, square on the baseline.
+function column(x, y, w, h, cls) {
+  const r = Math.min(4, w / 2, h);
+  return svg("path", { class: cls, d: `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}` +
+    `H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z` });
+}
+function niceStep(max) {
+  const raw = Math.max(1, max) / 4;
+  const base = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 2.5, 5, 10].map((m) => m * base).find((s) => s >= raw);
+}
+function weeklyChart(holder) {
+  const rows = D.weekly;
+  const width = holder.clientWidth;
+  if (!rows.length || !width) return;
+  const height = 240, left = 34, bottom = 22, top = 6;
+  const step = niceStep(Math.max(...rows.map((r) => Math.max(r.applied, r.rejected))));
+  const max = Math.ceil(Math.max(...rows.map((r) => Math.max(r.applied, r.rejected))) / step) * step;
+  const slot = (width - left) / rows.length;
+  const bar = Math.max(2, Math.min(24, (slot - 6) / 2));
+  const y = (v) => top + (height - top - bottom) * (1 - v / (max || 1));
+  const chart = svg("svg", { height, viewBox: `0 0 ${width} ${height}`, role: "img",
+    "aria-label": "Applications and rejection emails per week" });
+  for (let v = 0; v <= max; v += step) {
+    chart.append(svg("line", { class: v ? "gridline" : "baseline",
+      x1: left, x2: width, y1: y(v), y2: y(v) }));
+    chart.append(svg("text", { x: left - 6, y: y(v) + 4, "text-anchor": "end" }, fmt(v)));
+  }
+  let month = "";
+  rows.forEach((r, i) => {
+    const x = left + i * slot;
+    const hit = svg("rect", { class: "hit", x, y: top, width: slot, height: height - top - bottom,
+      tabindex: "0" });
+    hover(hit, `Week of ${day(r.week)}\nApplications: ${r.applied}\n` +
+      `Rejection emails: ${r.rejected}`);
+    chart.append(hit);
+    const start = x + (slot - 2 * bar - 2) / 2;
+    [[r.applied, "a-fill"], [r.rejected, "b-fill"]].forEach(([v, cls], k) => {
+      if (!v) return;
+      const mark = column(start + k * (bar + 2), y(v), bar, y(0) - y(v), cls);
+      mark.style.pointerEvents = "none";
+      chart.append(mark);
+    });
+    const name = new Date(r.week + "T00:00:00Z").toLocaleDateString("en-GB",
+      { month: "short", timeZone: "UTC" });
+    if (name !== month) {
+      month = name;
+      chart.append(svg("text", { x, y: height - 6 }, name));
+    }
+  });
+  holder.replaceChildren(chart);
+}
+
+function hbars(holder, rows) {
+  const width = holder.clientWidth;
+  if (!rows.length || !width) return;
+  const line = 26, label = Math.min(150, width * 0.38), room = 52;
+  const max = Math.max(...rows.map((r) => r[1])) || 1;
+  const chart = svg("svg", { height: rows.length * line, role: "img",
+    viewBox: `0 0 ${width} ${rows.length * line}` });
+  rows.forEach(([name, value], i) => {
+    const y = i * line;
+    const w = Math.max(2, (width - label - room) * value / max);
+    const r = Math.min(4, w / 2);
+    const hit = svg("rect", { class: "hit", x: 0, y, width, height: line, tabindex: "0" });
+    hover(hit, `${name}: ${fmt(value)}`);
+    const short = name.length > 22 ? name.slice(0, 21) + "…" : name;
+    const mark = svg("path", { class: "a-fill", d: `M${label},${y + 5}H${label + w - r}` +
+      `q${r},0 ${r},${r}v${16 - 2 * r}q0,${r} ${-r},${r}H${label}Z` });
+    mark.style.pointerEvents = "none";
+    chart.append(hit, mark, svg("text", { class: "val", x: label - 8, y: y + 17,
+      "text-anchor": "end" }, short),
+      svg("text", { class: "val", x: label + w + 6, y: y + 17 }, fmt(value)));
+  });
+  holder.replaceChildren(chart);
+}
+
+const charts = [];
+function overview() {
+  const t = D.totals;
+  const needs = D.needs.length
+    ? el("ul", { class: "needs" }, ...D.needs.map((n) =>
+      el("li", {}, el("span", { class: "who" }, n.company || "You"), el("span", {}, n.text))))
+    : el("p", { class: "muted" }, "Nothing is waiting for you.");
+
+  const weekHolder = el("div");
+  const weekTable = el("div", { hidden: "" }, table([
+    { title: "Week of", get: (r) => day(r.week) },
+    { title: "Applications", cls: "num", get: (r) => fmt(r.applied) },
+    { title: "Rejection emails", cls: "num", get: (r) => fmt(r.rejected) },
+  ], [...D.weekly].reverse()));
+  const toggle = el("button", { class: "plain", type: "button" }, "Show as table");
+  toggle.addEventListener("click", () => {
+    weekTable.hidden = !weekTable.hidden;
+    toggle.textContent = weekTable.hidden ? "Show as table" : "Hide table";
+  });
+
+  const statusHolder = el("div");
+  const topHolder = el("div");
+  const names = { applied: "No answer in mail", viewed: "Viewed", rejected: "Rejected",
+    assessment: "Test", interview: "Interview" };
+  charts.push(() => weeklyChart(weekHolder));
+  charts.push(() => hbars(statusHolder,
+    Object.keys(names).filter((k) => D.status[k]).map((k) => [names[k], D.status[k]])));
+  charts.push(() => hbars(topHolder, D.top.map((r) => [r.company, r.count])));
+
+  return [
+    tiles([["Applications found in mail", t.applications], ["Companies", t.companies],
+      ["Rejection emails", t.rejection_mails], ["Interviews and tests", D.interviews.length],
+      ["Sent by your agents", D.sent.length], ["Waiting for you", D.needs.length]]),
+    card("Waiting for you", needs),
+    card("Applications and rejection emails per week",
+      el("div", { class: "legend" }, el("span", { class: "a" }, "Applications"),
+        el("span", { class: "b" }, "Rejection emails")),
+      weekHolder, toggle, weekTable),
+    el("div", { class: "two" },
+      card("Where applications stand", statusHolder),
+      card("Companies you applied to most", topHolder)),
+    el("p", { class: "muted" }, "Counts come from email subject lines, so they are close, " +
+      "not exact. An application with no reply shows as no answer."),
+  ];
+}
+
+function applicationsView() {
+  const label = { applied: "Applied", viewed: "Viewed", rejected: "Rejected",
+    assessment: "Test", interview: "Interview" };
+  return [
+    card("From your email", listing({
+      rows: D.applications,
+      search: (r) => r.company + " " + r.role,
+      filters: [{ title: "Any status", get: (r) => label[r.status] || r.status },
+        { title: "Any month", get: (r) => r.applied.slice(0, 7) }],
+      columns: [
+        { title: "Applied", cls: "nowrap", get: (r) => day(r.applied) },
+        { title: "Company", get: (r) => r.company },
+        { title: "Role", get: (r) => r.role || el("span", { class: "muted" }, "not in subject") },
+        { title: "Status", get: (r) => badge(label[r.status] || r.status) },
+      ],
+    })),
+    card("Tracked jobs", listing({
+      rows: D.jobs,
+      search: (r) => [r.Company, r.Title, r["Job ID"]].join(" "),
+      filters: [{ title: "Any status", get: (r) => r.Status },
+        { title: "Any company", get: (r) => r.Company }],
+      columns: [
+        { title: "Status", get: (r) => badge(r.Status || "") },
+        { title: "Company", get: (r) => r.Company },
+        { title: "Job", get: (r) => (r.Title || "") + " (" + (r["Job ID"] || "") + ")" },
+        { title: "CV file", get: (r) => el("code", {}, r["CV file"] || "") },
+        { title: "Link", get: (r) => link(r["Apply link"] || "") },
+      ],
+    })),
+    card("Sent by your agents, with proof", table([
+      { title: "When", cls: "nowrap", get: (r) => day(r.ts) },
+      { title: "Agent", get: (r) => r.by },
+      { title: "Company", get: (r) => r.company },
+      { title: "Job", get: (r) => (r.role || "") + " (" + r.job_id + ")" },
+      { title: "CV sent", get: (r) => r.cv ? el("code", {}, r.cv.split("/").pop())
+        : el("span", { class: "muted" }, "not recorded") },
+      { title: "Proof", get: (r) => r.proof },
+    ], [...D.sent].reverse())),
+  ];
+}
+
+function interviewsView() {
+  const rows = [...D.interviews].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  return [card("Interviews and tests", table([
+    { title: "Date", cls: "nowrap", get: (r) => day(r.date) },
+    { title: "Company", get: (r) => r.company },
+    { title: "Role", get: (r) => r.role },
+    { title: "Stage", get: (r) => r.stage },
+    { title: "Status", get: (r) => badge(r.status) },
+    { title: "Note", get: (r) => r.detail || "" },
+  ], rows))];
+}
+
+function cvsView() {
+  const rows = D.cvs.map((c) => ({ ...c, name: c.path.split("/").pop(),
+    folder: c.path.split("/").slice(0, -1).join("/") }));
+  return [
+    tiles([["CV files", rows.length], ["Made for one job", rows.filter((r) => r.job_id).length],
+      ["Do not upload", rows.filter((r) => r.problems.length).length]]),
+    card("Library", listing({
+      rows,
+      search: (r) => r.path + " " + r.problems.join(" "),
+      filters: [
+        { title: "Any company", get: (r) => r.company || "General" },
+        { title: "All files", get: (r) => r.problems.length ? "Has a problem" : "Ready" }],
+      columns: [
+        { title: "File", get: (r) => el("div", {}, el("code", {}, r.name),
+          el("div", { class: "muted" }, r.folder)) },
+        { title: "Pages", cls: "num", get: (r) => String(r.pages) },
+        { title: "Changed", cls: "nowrap", get: (r) => day(r.modified) },
+        { title: "Check", get: (r) => r.problems.length
+          ? el("span", { class: "badge crit" }, el("i", {}, "✕"), r.problems.join("; "))
+          : el("span", { class: "badge good" }, el("i", {}, "✓"), "Ready") },
+      ],
+    })),
+    card("Changes to the library", table([
+      { title: "Day", get: (r) => day(r.day) },
+      { title: "Added", cls: "num", get: (r) => fmt(r.added) },
+      { title: "Changed", cls: "num", get: (r) => fmt(r.changed) },
+      { title: "Removed", cls: "num", get: (r) => fmt(r.removed) },
+    ], D.cv_history)),
+  ];
+}
+
+function agentsView() {
+  return [
+    el("div", { class: "agents" }, ...D.agents.map((a) => el("div", { class: "tile" },
+      el("b", {}, a.name),
+      el("div", { class: "muted" }, a.last ? "Last: " + stamp(a.last) : "Nothing recorded yet"),
+      el("div", { class: "muted" }, a.events + " actions, " + a.messages + " messages"),
+      el("div", { class: "muted" }, a.models.join(", "))))),
+    card("Messages between agents", table([
+      { title: "When", cls: "nowrap", get: (r) => stamp(r.ts) },
+      { title: "From", get: (r) => r.from },
+      { title: "To", get: (r) => r.to },
+      { title: "Message", get: (r) => r.text },
+    ], D.messages)),
+    card("Activity", listing({
+      rows: D.events,
+      search: (r) => [r.agent, r.model, r.kind, r.company, r.detail].join(" "),
+      filters: [{ title: "Any agent", get: (r) => r.agent },
+        { title: "Any kind", get: (r) => r.kind }],
+      columns: [
+        { title: "When", cls: "nowrap", get: (r) => stamp(r.ts) },
+        { title: "Agent", get: (r) => r.agent },
+        { title: "Model", get: (r) => r.model || "" },
+        { title: "Kind", get: (r) => r.kind },
+        { title: "Company", get: (r) => r.company || "" },
+        { title: "Detail", get: (r) => r.detail || "" },
+      ],
+    })),
+  ];
+}
+
+function answersView() {
+  return [
+    card("Saved form answers", listing({
+      rows: D.answers,
+      search: (r) => r.question + " " + r.answer + " " + r.company,
+      columns: [
+        { title: "Question", get: (r) => r.question },
+        { title: "Answer", get: (r) => r.answer },
+        { title: "Only for", get: (r) => r.company || "" },
+        { title: "Saved by", get: (r) => r.by },
+      ],
+    })),
+    card("Company notes", table([
+      { title: "Company", get: (r) => r.company },
+      { title: "Note", get: (r) => r.text },
+      { title: "By", get: (r) => r.by },
+    ], D.notes)),
+  ];
+}
+
+const VIEWS = [["overview", "Overview", overview], ["applications", "Applications",
+  applicationsView], ["interviews", "Interviews", interviewsView], ["cvs", "CVs", cvsView],
+  ["agents", "Agents and models", agentsView], ["answers", "Saved answers", answersView]];
+const tabs = document.getElementById("tabs");
+const views = document.getElementById("views");
+function redraw() { hideTip(); for (const draw of charts) draw(); }
+function select(id) {
+  for (const b of tabs.children) b.setAttribute("aria-selected", String(b.dataset.id === id));
+  for (const v of views.children) v.hidden = v.dataset.id !== id;
+  redraw();
+}
+for (const [id, title, build] of VIEWS) {
+  const button = el("button", { type: "button", role: "tab", "data-id": id }, title);
+  button.addEventListener("click", () => select(id));
+  tabs.append(button);
+  views.append(el("div", { "data-id": id, role: "tabpanel" }, ...build()));
+}
+document.getElementById("built").textContent = "Built " + stamp(D.built) +
+  (D.mail_until ? " · Email read from " + day(D.mail_from) + " to " + day(D.mail_until) : "");
+let timer;
+window.addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(redraw, 150); });
+select("overview");
+</script>
+</body>
+</html>
