@@ -194,6 +194,9 @@ def _tidy(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip(" !.,:|-@")
 
 
+# Apple's receipt never says "application", so it needs its own rule.
+APPLE_RECEIPT = re.compile(r"thanks for your interest in apple\.?", re.IGNORECASE)
+
 ROLE_AT_COMPANY = [
     r"^(?P<company>[\w.]+)\s*\|?\s*(?:Thanks for applying to|Thank you for your interest in) "
     r"the (?P<role>.+?) role\b",
@@ -236,6 +239,8 @@ COMPANY_ONLY = [
 def extract(sender: str, subject: str) -> tuple[str, str]:
     """(company, role) as far as the sender and subject show them."""
     subject = re.sub(r"\s+", " ", subject).strip()
+    if APPLE_RECEIPT.fullmatch(subject):
+        return "Apple", ""
     from_sender = clean_sender(sender)
     company, role = _from_subject(sender, subject, from_sender)
     if from_sender and company and squash(from_sender).startswith(squash(company)):
@@ -290,6 +295,8 @@ def kind_of(sender: str, subject: str, hint: str = "") -> str:
     low = subject.casefold()
     if "security code" in low or "verification code" in low:
         return "code"
+    if APPLE_RECEIPT.fullmatch(low):
+        return "applied"
     if "was viewed by" in low or hint == "V":
         return "viewed"
     if low.strip(" !.") == "keep track of your application":
