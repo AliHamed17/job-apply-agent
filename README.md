@@ -4,6 +4,14 @@ A private, local-first assistant for discovering jobs, routing a CV, preparing
 application materials, reviewing observed ATS forms, and recording
 evidence-verified outcomes.
 
+## Shared job data for AI tools
+
+`scripts/job_*.py` keep one private database that Claude, ChatGPT, Codex and Perplexity
+read before they apply and write to afterwards: job finding and scoring, form filling,
+claims, saved answers, email history, CV routing and monthly CV updates, tasks between
+tools, and a dashboard with a monitor. Start with [AGENTS.md](AGENTS.md) and
+[docs/job-hub.md](docs/job-hub.md). It is separate from the application service below.
+
 ## Current verified status
 
 The system is **not a universal or unattended auto-applier**.
