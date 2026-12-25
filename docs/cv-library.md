@@ -36,6 +36,13 @@ role rules.
 5. Update the CV map: the job or role row, the file list and the change log.
 6. If a general role rule changed, update `roles.csv` in a pull request.
 
+## Time in the current job
+
+One sentence in each CV says how long the owner has been in the current job. Do not edit
+PDFs by hand for it: `cv-update` changes only the words that aged, zips the originals under
+`Monthly_Updates/` and leaves sent copies alone. See
+[CV auto-update](job-hub.md#cv-auto-update).
+
 ## Relation to `cv_routing.yaml`
 
 The application service still uses its own ignored `cv_routing.yaml` and `cvs/`
