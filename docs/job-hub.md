@@ -319,4 +319,3 @@ this computer. Its tabs:
 The page says when it is old, and can reload itself: every minute when served, every five
 minutes from a file, and never while something is typed in it. Rebuild the file after a run.
 It refuses to write inside this repository.
-
