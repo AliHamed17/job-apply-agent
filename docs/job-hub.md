@@ -211,9 +211,11 @@ The rule is in `hub/cv_rules.json`:
 
 ```
 {"tenure": {"as_of": "2026-01", "years": 1, "months": 2, "text": "{span} at Example",
-            "early_days": 7, "auto_update": true}}
+            "also": ["Example with {span} of experience"], "early_days": 7, "auto_update": true}}
 ```
 
+- Only the duration inside `text`, or inside a phrasing listed in `also`, changes. The same
+  words about an earlier job stay as they are, so list every way your CVs say it.
 - `early_days` moves to next month's words that many days before the month ends.
 - `auto_update` lets `daily --library` do the update by itself.
 - The originals are zipped under `Monthly_Updates/<month>/` before any file changes, and the
