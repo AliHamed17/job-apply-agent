@@ -24,7 +24,7 @@ from io import BytesIO
 from pathlib import Path
 
 from scripts.agent_bridge import BridgeError
-from scripts.job_rules import is_record, tenure_found, tenure_span
+from scripts.job_rules import is_record, tenure_found, tenure_sentences, tenure_span
 
 TEXT_OPERATORS = (b"Tj", b"TJ", b"'", b'"')
 
@@ -145,7 +145,11 @@ def _replace_in(items: list, spots: list[int], start: int, old: str, new: str) -
         keep_left = text[: max(0, min(len(text), cut_from - begin))]
         keep_right = text[max(0, min(len(text), cut_to - begin)) :]
         middle = ""
-        if not placed and begin <= cut_from <= end:
+        # Letters added after kept ones join the string that ends there; a replaced word
+        # starts in the string that held its first letter, not at the end of the one before.
+        after_kept = cut_from == cut_to and head
+        holds = begin < cut_from <= end if after_kept else begin <= cut_from < end
+        if not placed and holds:
             middle, placed = added, True
         value = keep_left + middle + keep_right
         if value == text:
@@ -155,30 +159,33 @@ def _replace_in(items: list, spots: list[int], start: int, old: str, new: str) -
     return result
 
 
-def _phrase(old: str) -> re.Pattern:
-    """The sentence words, one group each.
-
-    Spaces are optional: justified lines draw each space as a gap, not as a character.
-    """
-    return re.compile(r"\s*".join(f"({re.escape(word)})" for word in old.split()), re.IGNORECASE)
-
-
 def _edits(match: re.Match, new: str) -> list[tuple[int, str, str]]:
-    """``(position, old words, new words)`` for each part of the match that changes."""
+    """``(position, old words, new words)`` for each part of the duration that changes."""
+    found = [k for k in range(2, match.re.groups + 1) if match[k] is not None]
     words = new.split()
-    if len(match.groups()) == len(words):
+    if len(found) == len(words):
         return [
             (match.start(k), match[k], _like(match[k], word))
-            for k, word in enumerate(words, start=1)
+            for k, word in zip(found, words, strict=True)
             if match[k].casefold() != word.casefold()
         ]
-    if "\n" in match[0] or match[0].split() != list(match.groups()):
+    old = match["span"]
+    if "\n" in old or old.split() != [match[k] for k in found]:
         raise CvError("the sentence changes length where it cannot be rewritten safely")
-    return [(match.start(), match[0], _like(match[0], new))]
+    return [(match.start("span"), old, _like(old, new))]
 
 
-def _rewrite_page(stream, fonts: dict, wanted: re.Pattern, new: str) -> int:
-    """Change every match in one page's drawing commands. Returns how many there were."""
+def _reworded(page: str, sentences: list[re.Pattern], new: str) -> str:
+    """The page text as it should read afterwards: only the sentence's duration changes."""
+    spots = {match.span("span") for pattern in sentences for match in pattern.finditer(page)}
+    for start, end in sorted(spots, reverse=True):
+        if page[start:end].casefold() != new.casefold():
+            page = page[:start] + _like(page[start:end], new) + page[end:]
+    return page
+
+
+def _rewrite_page(stream, fonts: dict, sentences: list[re.Pattern], new: str) -> int:
+    """Change the duration in one page's drawing commands. Returns how many sentences changed."""
     from pypdf.generic import ArrayObject
 
     drawn: dict[str, set[str]] = {}
@@ -200,11 +207,13 @@ def _rewrite_page(stream, fonts: dict, wanted: re.Pattern, new: str) -> int:
     page_text = "\n".join(
         "".join(_decode(i) for i in line["items"] if hasattr(i, "original_bytes")) for line in lines
     )
-    matches = list(wanted.finditer(page_text))
-    touched = {}
+    matches = {m.start("span"): m for pattern in sentences for m in pattern.finditer(page_text)}
+    changed, touched = 0, {}
     # Right to left, so earlier positions stay valid.
-    for match in reversed(matches):
-        for position, old_words, new_words in reversed(_edits(match, new)):
+    for _start, match in sorted(matches.items(), reverse=True):
+        edits = _edits(match, new)
+        changed += bool(edits)
+        for position, old_words, new_words in reversed(edits):
             line = next((n for n in lines if n["start"] <= position < n["end"]), None)
             if line is None or position + len(old_words) > line["end"]:
                 raise CvError("a word of the sentence is split between two lines")
@@ -222,18 +231,18 @@ def _rewrite_page(stream, fonts: dict, wanted: re.Pattern, new: str) -> int:
         operator = line["operator"]
         operands = [ArrayObject(line["items"])] if operator == b"TJ" else line["items"]
         stream.operations[number] = (operands, operator)
-    return len(matches)
+    return changed
 
 
-def rewrite(data: bytes, old: str, new: str) -> bytes:
-    """The same PDF with ``old`` words changed to ``new``. Raises ``CvError`` if unsure."""
+def rewrite(data: bytes, sentences: list[re.Pattern], new: str) -> bytes:
+    """The same PDF with the duration in ``sentences`` changed to ``new``.
+
+    Raises ``CvError`` if unsure.
+    """
     from pypdf import PdfReader, PdfWriter
     from pypdf.generic import ContentStream
 
-    if not old:
-        raise CvError("no tenure sentence")
     writer = PdfWriter(clone_from=PdfReader(BytesIO(data)))
-    wanted = _phrase(old)
     changed = 0
     for page in writer.pages:
         contents = page.get_contents()
@@ -241,7 +250,7 @@ def rewrite(data: bytes, old: str, new: str) -> bytes:
             continue
         stream = ContentStream(contents, writer)
         fonts = page["/Resources"].get_object().get("/Font")
-        found = _rewrite_page(stream, fonts.get_object() if fonts else {}, wanted, new)
+        found = _rewrite_page(stream, fonts.get_object() if fonts else {}, sentences, new)
         if found:
             page.replace_contents(stream)
             page.compress_content_streams()
@@ -253,8 +262,7 @@ def rewrite(data: bytes, old: str, new: str) -> bytes:
     result = out.getvalue()
     before, links = _text(data)
     after, links_after = _text(result)
-    plain = re.compile(r"\s+".join(map(re.escape, old.split())), re.IGNORECASE)
-    expected = [plain.sub(lambda m: _like(m[0], new), page) for page in before]
+    expected = [_reworded(page, sentences, new) for page in before]
     if after != expected or links_after != links:
         raise CvError("the rewritten file did not match the original")
     return result
@@ -280,7 +288,9 @@ def plan(library: Path, rule: dict, today: date) -> dict:
             if found == target:
                 current += 1
                 continue
-            changes.append((name, path, data, rewrite(data, found, target), found))
+            if not found:
+                raise CvError("no tenure sentence")
+            changes.append((name, path, data, rewrite(data, tenure_sentences(rule), target), found))
         except CvError as reason:
             skipped.append({"cv": name, "why": str(reason)})
         except Exception as error:  # one broken file must not stop the others
