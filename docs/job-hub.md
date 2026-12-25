@@ -17,7 +17,12 @@ One reply holds what the run needs: new messages, your tasks, the jobs to apply 
 first), how many places are left today, what waits for the owner, claims to check before
 retrying, follow-ups that are due and problems with the board. `--can` lists what the tool
 is able to do: `search`, `browser`, `upload`, `gmail`, `drive`, `code`, `write`, `review`.
-`--library` rescans the CVs and `--dashboard` rebuilds the page. All three are optional.
+`--library` rescans the CVs, and first moves them to the new month if the owner turned that
+on (see [CV auto-update](#cv-auto-update)). `--dashboard` rebuilds the page. All three are
+optional.
+
+`HUB monitor` shows each stage (find, shortlist, CVs, apply, email, interviews, tool runs,
+waiting for the owner), when it last worked and what to fix. It only reads.
 
 `HUB doctor` checks only the board: missing exclusion list, unreadable files, sync
 conflict copies, unfinished claims and CV problems.
@@ -190,6 +195,35 @@ lacks. Add one only if it is true. `followups` drafts messages for interviews wi
 news for a week and applications quiet for two weeks; the owner sends them. `insights`
 gives reply times and monthly numbers.
 
+## CV auto-update
+
+The sentence that says how long the owner has been in the current job ages every month.
+`cv-update` rewrites only the words that changed inside each PDF, so fonts, layout, links
+and attached pages stay as they are:
+
+```
+HUB cv-update --agent <tool> --library <folder>              (reports only)
+HUB cv-update --agent <tool> --library <folder> --apply yes  (rewrites)
+HUB cv-scan --library <folder>
+```
+
+The rule is in `hub/cv_rules.json`:
+
+```
+{"tenure": {"as_of": "2026-01", "years": 1, "months": 2, "text": "{span} at Example",
+            "early_days": 7, "auto_update": true}}
+```
+
+- `early_days` moves to next month's words that many days before the month ends.
+- `auto_update` lets `daily --library` do the update by itself.
+- The originals are zipped under `Monthly_Updates/<month>/` before any file changes, and the
+  zip is read back first.
+- Files under `Monthly_Updates/` are records of what was sent. They are never rewritten.
+- A file is left alone and listed under `skipped` when the rewrite cannot be checked: the
+  font lacks a letter, the sentence is split over two lines or the file cannot be saved.
+  Fix those by hand.
+- Run it once for every folder that holds copies of the CVs.
+
 ## Connect a tool directly (MCP)
 
 Claude Code, Claude Desktop, Codex and other MCP clients can call the database as tools.
@@ -200,7 +234,7 @@ python -m scripts.job_mcp --board <folder>
 ```
 
 For Claude Code: `claude mcp add job-hub -- python -m scripts.job_mcp --board <folder>`.
-The tools are `daily`, `brief`, `queue`, `fill`, `claim`, `block`, `applied`,
+The tools are `daily`, `monitor`, `brief`, `queue`, `fill`, `claim`, `block`, `applied`,
 `add_leads`, `answer_set`, `need`, `say`, `inbox`, `task_add`, `task_take` and
 `task_finish`. `claim` refuses a job that `brief` says not to apply to.
 
@@ -266,10 +300,23 @@ close, not exact, and rejections are a lower bound.
 
 ```
 python -m scripts.job_dashboard --board <folder> --out <folder>/dashboard.html
+python -m scripts.job_dashboard --board <folder> --serve
 ```
 
-One file that opens in any browser without a network: waiting items, the apply queue,
-tasks, follow-up drafts, weekly applications and rejections, reply times, every
-application, interviews, CVs and their history, tool activity, messages, saved answers
-and problems with the board. Rebuild it after a run. It refuses to write inside this
-repository.
+The first form writes one file that opens in any browser without a network. The second
+serves a page at `http://127.0.0.1:8765/` that is rebuilt on every load and answers only
+this computer. Its tabs:
+
+| Tab | Shows |
+| --- | --- |
+| Overview | totals, what waits for the owner, weekly and monthly charts, reply times |
+| Monitor | each stage and when it last worked, who worked each day, CV auto-update |
+| Apply queue | what to apply to, best first, with the CV to send |
+| Applications, Email, Interviews | every application and job email, follow-up drafts |
+| CVs, Agents and models, Saved answers | the library and its history, tool activity, answers |
+| All data | every file in `hub/` with its record count and when it was written |
+
+The page says when it is old, and can reload itself: every minute when served, every five
+minutes from a file, and never while something is typed in it. Rebuild the file after a run.
+It refuses to write inside this repository.
+
