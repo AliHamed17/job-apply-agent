@@ -496,7 +496,7 @@ function emailView() {
 function dataView() {
   return [card("Everything that is stored", table([
     { title: "File in hub/", get: (r) => el("code", {}, r.name) },
-    { title: "Records", cls: "num", get: (r) => fmt(r.records) },
+    { title: "Records", cls: "num", get: (r) => r.records === null ? "unreadable" : fmt(r.records) },
     { title: "Size (KB)", cls: "num", get: (r) => fmt(Math.ceil(r.size / 1024)) },
     { title: "Last written", cls: "nowrap", get: (r) => day(r.updated) },
   ], D.monitor.files))];
