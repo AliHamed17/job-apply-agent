@@ -12,6 +12,7 @@
   --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
   --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10); --hover: rgba(11,11,11,0.04);
   --s1: #257de0; --s2: #f47230;
+  --h1: #84b9f3; --h2: #519ced; --h3: #257de0; --h4: #1757ac;
   --good: #0aac23; --warn: #fbb315; --serious: #f18a59; --crit: #dc3c3d;
 }
 @media (prefers-color-scheme: dark) {
@@ -20,6 +21,7 @@
     --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
     --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
     --hover: rgba(255,255,255,0.05); --s1: #338ced; --s2: #e76624;
+    --h1: #1757ac; --h2: #2370cd; --h3: #519ced; --h4: #9dc8f7;
   }
 }
 :root[data-theme="dark"] {
@@ -27,6 +29,7 @@
   --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
   --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
   --hover: rgba(255,255,255,0.05); --s1: #338ced; --s2: #e76624;
+  --h1: #1757ac; --h2: #2370cd; --h3: #519ced; --h4: #9dc8f7;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink);
@@ -91,6 +94,27 @@ svg text.val { fill: var(--ink); }
 .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px;
   margin-bottom: 14px; }
 .agents .tile b { display: block; }
+.legend .c::before { background: var(--axis); }
+.c-fill { fill: var(--axis); }
+.stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px;
+  margin-bottom: 14px; }
+.stage { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  border-top: 3px solid var(--good); padding: 10px 14px; }
+.stage.is-warn { border-top-color: var(--warn); }
+.stage.is-crit { border-top-color: var(--crit); }
+.stage .name { display: flex; justify-content: space-between; gap: 6px; font-weight: 600; }
+.stage .value { font-size: 26px; font-weight: 600; }
+.stage .value small { font-size: 12px; font-weight: 400; color: var(--ink2); margin-left: 6px; }
+.stage div.muted { font-size: 12px; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 10px; }
+.facts dt { color: var(--ink2); } .facts dd { margin: 0; }
+.heat0 { fill: var(--grid); } .heat1 { fill: var(--h1); } .heat2 { fill: var(--h2); }
+.heat3 { fill: var(--h3); } .heat4 { fill: var(--h4); }
+.scale { display: flex; gap: 4px; align-items: center; color: var(--ink2); font-size: 12px;
+  margin-top: 6px; }
+.scale i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 12px; }
+.bar label { color: var(--ink2); font-size: 12px; }
 code { font-size: 12px; overflow-wrap: anywhere; }
 code.file { display: inline-block; min-width: 170px; max-width: 260px; }
 pre { font: inherit; white-space: pre-wrap; margin: 6px 0 0; }
@@ -101,6 +125,10 @@ pre { font: inherit; white-space: pre-wrap; margin: 6px 0 0; }
 <div class="wrap">
   <h1>Job search dashboard</h1>
   <p class="sub" id="built"></p>
+  <div class="bar">
+    <span id="fresh"></span>
+    <label><input type="checkbox" id="live"> Reload by itself</label>
+  </div>
   <nav id="tabs" role="tablist"></nav>
   <main id="views"></main>
 </div>
@@ -295,6 +323,185 @@ function hbars(holder, rows) {
   holder.replaceChildren(chart);
 }
 
+const ago = (s) => {
+  if (!s) return "never";
+  const days = Math.floor((Date.parse(new Date().toISOString().slice(0, 10)) -
+    Date.parse(s.slice(0, 10))) / 86400000);
+  return day(s) + (days <= 0 ? " (today)" : days === 1 ? " (yesterday)" : ` (${days} days ago)`);
+};
+function state(value, words) {
+  const [kind, mark, label] = { ok: ["good", "✓", "Working"],
+    warn: ["warn", "!", "Check"], crit: ["crit", "✕", "Broken"] }[value];
+  return el("span", { class: "badge " + kind }, el("i", {}, mark), words || label);
+}
+
+function monthlyChart(holder) {
+  const rows = D.insights.months.slice(-12).map((m) => ({ month: m.month,
+    parts: [m.positive, m.rejected - m.both, m.applied - m.positive - m.rejected + m.both],
+    total: m.applied }));
+  const width = holder.clientWidth;
+  if (!rows.length || !width) return;
+  const height = 220, left = 34, bottom = 22, top = 16;
+  const most = Math.max(1, ...rows.map((r) => r.total));
+  const step = niceStep(most), max = Math.ceil(most / step) * step;
+  const slot = (width - left) / rows.length;
+  const bar = Math.max(4, Math.min(28, slot - 8));
+  const y = (v) => top + (height - top - bottom) * (1 - v / max);
+  const chart = svg("svg", { height, viewBox: `0 0 ${width} ${height}`, role: "img",
+    "aria-label": "Applications per month and what came of them" });
+  for (let v = 0; v <= max; v += step) {
+    chart.append(svg("line", { class: v ? "gridline" : "baseline",
+      x1: left, x2: width, y1: y(v), y2: y(v) }));
+    chart.append(svg("text", { x: left - 6, y: y(v) + 4, "text-anchor": "end" }, fmt(v)));
+  }
+  rows.forEach((r, i) => {
+    const x = left + i * slot, start = x + (slot - bar) / 2;
+    const name = new Date(r.month + "-01T00:00:00Z").toLocaleDateString("en-GB",
+      { month: "short", year: "2-digit", timeZone: "UTC" });
+    const hit = svg("rect", { class: "hit", x, y: top, width: slot, height: height - top - bottom,
+      tabindex: "0" });
+    hover(hit, `${name}: ${fmt(r.total)} applications\nTest or interview: ${r.parts[0]}\n` +
+      `Rejected: ${r.parts[1]}\nNo answer yet: ${r.parts[2]}`);
+    chart.append(hit);
+    let base = 0;
+    const last = r.parts.reduce((at, v, k) => (v > 0 ? k : at), -1);
+    ["a-fill", "b-fill", "c-fill"].forEach((cls, k) => {
+      const v = r.parts[k];
+      if (v <= 0) return;
+      const from = y(base), to = y(base + v), gap = base ? 2 : 0;
+      base += v;
+      const h = Math.max(1, from - to - gap);
+      const mark = k === last ? column(start, to, bar, h, cls)
+        : svg("rect", { class: cls, x: start, y: to, width: bar, height: h });
+      mark.style.pointerEvents = "none";
+      chart.append(mark);
+    });
+    chart.append(svg("text", { x: x + slot / 2, y: height - 6, "text-anchor": "middle" },
+      slot < 46 ? name.slice(0, 3) : name));
+    chart.append(svg("text", { class: "val", x: x + slot / 2, y: y(r.total) - 4,
+      "text-anchor": "middle" }, fmt(r.total)));
+  });
+  holder.replaceChildren(chart);
+}
+
+function heatLevel(value, most) {
+  return value ? Math.max(1, Math.ceil(4 * value / most)) : 0;
+}
+function heatmap(holder) {
+  const a = D.monitor.activity;
+  const width = holder.clientWidth;
+  if (!a.rows.length || !width) return;
+  const label = Math.min(130, width * 0.3), cell = (width - label) / a.days.length;
+  const line = 22, height = a.rows.length * line + 18;
+  const most = Math.max(1, ...a.rows.flatMap((r) => r.counts));
+  const chart = svg("svg", { height, viewBox: `0 0 ${width} ${height}`, role: "img",
+    "aria-label": "Actions and messages per tool per day" });
+  a.rows.forEach((row, i) => {
+    chart.append(svg("text", { class: "val", x: label - 8, y: i * line + 15,
+      "text-anchor": "end" }, row.agent));
+    row.counts.forEach((v, k) => {
+      const box = svg("rect", { class: "heat" + heatLevel(v, most), x: label + k * cell + 1,
+        y: i * line + 2, width: Math.max(2, cell - 2), height: line - 4, rx: 3 });
+      if (v) box.setAttribute("tabindex", "0");
+      hover(box, `${row.agent}\n${day(a.days[k])}: ${v}`);
+      chart.append(box);
+    });
+  });
+  for (const [k, anchor] of [[0, "start"], [Math.floor(a.days.length / 2), "middle"],
+    [a.days.length - 1, "end"]]) {
+    const x = label + (k + (anchor === "start" ? 0 : anchor === "end" ? 1 : 0.5)) * cell;
+    chart.append(svg("text", { x, y: height - 4, "text-anchor": anchor }, day(a.days[k])));
+  }
+  holder.replaceChildren(chart);
+}
+
+// A button that opens the numbers behind a picture.
+function asTable(holder) {
+  holder.hidden = true;
+  const toggle = el("button", { class: "plain", type: "button" }, "Show as table");
+  toggle.addEventListener("click", () => {
+    holder.hidden = !holder.hidden;
+    toggle.textContent = holder.hidden ? "Show as table" : "Hide table";
+  });
+  return [toggle, holder];
+}
+
+function monitorView() {
+  const m = D.monitor, cv = m.cv;
+  const attention = m.stages.filter((s) => s.state !== "ok").length;
+  const heat = el("div");
+  charts.push(() => heatmap(heat));
+  const perDay = m.activity.days.map((date, k) => ({ date,
+    who: m.activity.rows.filter((r) => r.counts[k]).map((r) => `${r.agent} ${r.counts[k]}`) }))
+    .filter((r) => r.who.length).reverse();
+  const says = Object.entries(cv.says);
+  const facts = [["CVs should say", cv.expected || "no tenure rule"],
+    ["CVs that say it", says.length ? fmt(cv.says[cv.expected] || 0) + " of " + fmt(cv.files) : "0"],
+    ["Updates by itself", cv.auto_update ? "Yes, at the first daily run from the date below"
+      : "No: run cv-update"],
+    ["Words change next on", cv.changes_on ? day(cv.changes_on) : "not set"],
+    ["Library last changed", ago(cv.last_change)],
+    ["Kept copies of sent CVs", fmt(cv.records)]];
+  return [
+    el("p", {}, state(m.overall, attention
+      ? `${attention} of ${m.stages.length} stages need a look.`
+      : m.problems.length ? "Every stage works; see the problems below."
+        : "Every stage is working.")),
+    el("div", { class: "stages" }, ...m.stages.map((s, i) =>
+      el("div", { class: "stage is-" + s.state },
+        el("div", { class: "name" }, `${i + 1}. ${s.name}`, state(s.state)),
+        el("div", { class: "value" }, fmt(s.count), el("small", {}, s.unit)),
+        s.key === "owner" || s.key === "queue" ? null
+          : el("div", { class: "muted" }, "Last: " + ago(s.last)),
+        s.note ? el("div", {}, s.note) : null))),
+    card("Who worked in the last 30 days", m.activity.rows.length ? heat
+      : el("p", { class: "muted" }, "No tool recorded anything."),
+      el("div", { class: "scale" }, "Fewer",
+        ...[1, 2, 3, 4].map((n) => el("i", { style: `background: var(--h${n})` })), "More"),
+      ...asTable(el("div", {}, table([
+        { title: "Day", cls: "nowrap", get: (r) => day(r.date) },
+        { title: "Actions and messages", get: (r) => r.who.join(", ") },
+      ], perDay)))),
+    card("CV auto-update", el("dl", { class: "facts" },
+      ...facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
+      says.length > 1 ? table([
+        { title: "The CV says", get: (r) => r[0] },
+        { title: "Files", cls: "num", get: (r) => fmt(r[1]) },
+      ], says) : null),
+    ...(m.problems.length
+      ? [card("Problems with the board", bullets(m.problems.map((text) => ["Board", text])))] : []),
+  ];
+}
+
+function emailView() {
+  const names = { applied: "Applied", viewed: "Viewed", rejected: "Rejected",
+    assessment: "Test", interview: "Interview", incomplete: "Not finished", update: "Update",
+    other: "Other" };
+  return [card("Every job email, newest first", listing({
+    rows: D.mail,
+    search: (r) => [r.company, r.role, r.subject].join(" "),
+    filters: [{ title: "Any kind", get: (r) => names[r.kind] || r.kind },
+      { title: "Any month", get: (r) => r.date.slice(0, 7) }],
+    columns: [
+      { title: "Date", cls: "nowrap", get: (r) => day(r.date) },
+      { title: "Kind", get: (r) => badge(names[r.kind] || r.kind) },
+      { title: "Company", get: (r) => r.company },
+      { title: "Role", get: (r) => r.role },
+      { title: "Subject", get: (r) => r.subject },
+    ],
+  })), el("p", { class: "muted" }, "Only subject lines are stored. Sign-in code emails " +
+    "are left out.")];
+}
+
+function dataView() {
+  return [card("Everything that is stored", table([
+    { title: "File in hub/", get: (r) => el("code", {}, r.name) },
+    { title: "Records", cls: "num", get: (r) => fmt(r.records) },
+    { title: "Size (KB)", cls: "num", get: (r) => fmt(Math.ceil(r.size / 1024)) },
+    { title: "Last written", cls: "nowrap", get: (r) => day(r.updated) },
+  ], D.monitor.files))];
+}
+
 function replyTimes() {
   const s = D.insights;
   if (s.median_days_to_rejection === null) return el("p", { class: "muted" }, "Not enough mail yet.");
@@ -349,6 +556,9 @@ function overview() {
     toggle.textContent = weekTable.hidden ? "Show as table" : "Hide table";
   });
 
+  const monthHolder = el("div");
+  charts.push(() => monthlyChart(monthHolder));
+
   const statusHolder = el("div");
   const topHolder = el("div");
   const names = { applied: "No answer in mail", viewed: "Viewed", rejected: "Rejected",
@@ -370,6 +580,10 @@ function overview() {
       el("div", { class: "legend" }, el("span", { class: "a" }, "Applications"),
         el("span", { class: "b" }, "Rejection emails")),
       weekHolder, toggle, weekTable),
+    card("Applications per month and what came of them",
+      el("div", { class: "legend" }, el("span", { class: "a" }, "Test or interview"),
+        el("span", { class: "b" }, "Rejected"), el("span", { class: "c" }, "No answer yet")),
+      monthHolder),
     el("div", { class: "two" },
       card("Where applications stand", statusHolder),
       card("Companies you applied to most", topHolder)),
@@ -539,16 +753,19 @@ function answersView() {
   ];
 }
 
-const VIEWS = [["overview", "Overview", overview], ["queue", "Apply queue", queueView],
-  ["applications", "Applications", applicationsView],
-  ["interviews", "Interviews", interviewsView], ["cvs", "CVs", cvsView],
-  ["agents", "Agents and models", agentsView], ["answers", "Saved answers", answersView]];
+const VIEWS = [["overview", "Overview", overview], ["monitor", "Monitor", monitorView],
+  ["queue", "Apply queue", queueView], ["applications", "Applications", applicationsView],
+  ["email", "Email", emailView], ["interviews", "Interviews", interviewsView],
+  ["cvs", "CVs", cvsView], ["agents", "Agents and models", agentsView],
+  ["answers", "Saved answers", answersView], ["data", "All data", dataView]];
 const tabs = document.getElementById("tabs");
 const views = document.getElementById("views");
 function redraw() { hideTip(); for (const draw of charts) draw(); }
 function select(id) {
   for (const b of tabs.children) b.setAttribute("aria-selected", String(b.dataset.id === id));
   for (const v of views.children) v.hidden = v.dataset.id !== id;
+  // The open tab survives a reload.
+  try { history.replaceState(null, "", "#" + id); } catch (error) { /* sandboxed viewer */ }
   redraw();
 }
 for (const [id, title, build] of VIEWS) {
@@ -561,7 +778,38 @@ document.getElementById("built").textContent = "Built " + stamp(D.built) +
   (D.mail_until ? " · Email read from " + day(D.mail_from) + " to " + day(D.mail_until) : "");
 let timer;
 window.addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(redraw, 150); });
-select("overview");
+const asked = location.hash.slice(1);
+select(VIEWS.some(([id]) => id === asked) ? asked : "overview");
+
+const fresh = document.getElementById("fresh");
+function age() {
+  const hours = Math.floor((Date.now() - Date.parse(D.built)) / 3600000);
+  const old = hours >= 26;
+  const words = hours < 1 ? "under an hour" : hours < 48 ? `${hours} h`
+    : `${Math.floor(hours / 24)} days`;
+  fresh.replaceChildren(el("span", { class: "badge " + (old ? "warn" : "good") },
+    el("i", {}, old ? "!" : "✓"),
+    old ? `This page is ${words} old: run daily to rebuild it` : `Built ${words} ago`));
+}
+// Reload to pick up a rebuilt page, but never while the reader is in the middle of something.
+const live = document.getElementById("live");
+const served = location.protocol.startsWith("http");
+const local = location.protocol === "file:" ||
+  ["127.0.0.1", "localhost"].includes(location.hostname);
+let choice = null;
+try { choice = localStorage.getItem("reload"); } catch (error) { /* storage is off */ }
+live.checked = choice === null ? local : choice === "yes";
+live.addEventListener("change", () => {
+  try { localStorage.setItem("reload", live.checked ? "yes" : "no"); }
+  catch (error) { /* storage is off */ }
+});
+const busy = () => document.querySelector("details[open]") ||
+  ["INPUT", "SELECT"].includes(document.activeElement?.tagName) && document.activeElement !== live ||
+  [...document.querySelectorAll('input[type="search"], select')].some((box) => box.value);
+setInterval(() => { if (live.checked && !busy()) location.reload(); },
+  served ? 60000 : 300000);
+age();
+setInterval(age, 60000);
 </script>
 </body>
 </html>
