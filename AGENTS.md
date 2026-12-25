@@ -11,6 +11,12 @@ applications share this repository. Read this file first.
    it, what changed and what was checked. The owner merges.
 3. Do not force-push, rewrite `main`, or close another tool's pull request.
 
+## Work together
+
+Claim each job on the private board before applying, and record the result after.
+[docs/agent-bridge.md](docs/agent-bridge.md) explains the board and how runs improve.
+[docs/auto-apply-roadmap.md](docs/auto-apply-roadmap.md) lists what to build next.
+
 ## Choose a CV
 
 1. If a CV was made for this job, use it. Its file name holds the job number.
