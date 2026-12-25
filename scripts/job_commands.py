@@ -8,14 +8,14 @@ import re
 from datetime import date
 from pathlib import Path
 
-from scripts import job_find, job_forms, job_hub, job_insights, job_leads, job_tasks
+from scripts import job_cvupdate, job_find, job_forms, job_hub, job_insights, job_leads, job_tasks
 from scripts.agent_bridge import BridgeError, report
 from scripts.job_mail import applications
 
 COMMANDS = (
     "daily", "queue", "leads-add", "find", "profile-set", "fill", "match", "followups",
     "insights", "register", "tasks", "task-add", "task-take", "task-done", "task-block",
-    "task-release", "task-reopen", "doctor",
+    "task-release", "task-reopen", "doctor", "cv-update", "monitor",
 )  # fmt: skip
 
 
@@ -56,6 +56,11 @@ def register(commands) -> None:
     add("task-release", "give a task back", "agent", "id")
     add("task-reopen", "open a blocked task again", "agent", "id")
     add("doctor", "check the board for problems")
+    add("monitor", "how every stage is doing and when it last worked")
+    add(
+        "cv-update", "move the tenure sentence to the current month", "agent", "library",
+        optional=("apply",),
+    )  # fmt: skip
 
 
 ID_PROBLEM = "contains an ID number"
@@ -115,10 +120,23 @@ def doctor(board: Path) -> dict:
     return {"ok": not found, "problems": found}
 
 
+def _auto_update(board: Path, agent: str, library: Path) -> dict | None:
+    """Move the CVs to the new month when the owner's rule asks for it."""
+    rule = job_hub.load(board, "cv_rules.json", {}).get("tenure") or {}
+    if not rule.get("auto_update"):
+        return None
+    try:
+        return job_cvupdate.run(board, agent, library, apply=True)
+    except (BridgeError, OSError, ValueError, KeyError) as error:
+        # The rest of the run still matters; the reason shows in the reply.
+        return {"error": str(error)}
+
+
 def daily(board: Path, args: argparse.Namespace) -> dict:
     """One call that tells a tool what happened and what to do now."""
     agent = args.agent
     me = job_tasks.register(board, agent, args.model, args.can)
+    updated = _auto_update(board, agent, Path(args.library)) if args.library else None
     scan = job_hub.cv_scan(board, Path(args.library)) if args.library else None
     apps = applications(job_hub.mail_records(board))
     queue = job_leads.queue(board, limit=10)
@@ -134,6 +152,7 @@ def daily(board: Path, args: argparse.Namespace) -> dict:
         "followups": job_insights.followups(board),
         "applications_in_mail": len(apps),
         "health": doctor(board)["problems"],
+        "cv_update": updated,
         "cv_scan": scan,
     }
     if args.dashboard:
@@ -152,9 +171,17 @@ def run(args: argparse.Namespace):
     if command == "queue":
         return job_leads.queue(board, limit=args.limit, today=date.today())
     if command == "leads-add":
-        return job_leads.add(board, args.agent, _records(Path(args.file)))
+        added = job_leads.add(board, args.agent, _records(Path(args.file)))
+        job_hub.log(board, args.agent, "search", f"Added {added['added']} new jobs from a file.")
+        return added
     if command == "find":
-        return job_find.find(board, args.agent)
+        found = job_find.find(board, args.agent)
+        detail = f"Read {found['boards']} job boards and added {found['added']} new jobs."
+        job_hub.log(board, args.agent, "search", detail)
+        return found
+    if command == "cv-update":
+        apply = args.apply.strip().casefold() == "yes"
+        return job_cvupdate.run(board, args.agent, Path(args.library), apply)
     if command == "profile-set":
         return job_forms.profile_set(board, args.agent, args.key, args.value)
     if command == "fill":
@@ -184,4 +211,8 @@ def run(args: argparse.Namespace):
         return job_tasks.finish(board, args.agent, args.id, action, getattr(args, "result", ""))
     if command == "doctor":
         return doctor(board)
+    if command == "monitor":
+        from scripts import job_monitor
+
+        return job_monitor.status(board)
     raise BridgeError(f"Unknown command: {command}")
