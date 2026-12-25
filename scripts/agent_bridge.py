@@ -12,10 +12,13 @@ folder. It is never part of this repository. Each job has one JSON file in ``cla
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
+import os
 import re
 import sys
+import time
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -55,7 +58,37 @@ def _path(board: Path, company: str, job_id: str) -> Path:
 
 
 def _read(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except ValueError:
+        # A half-synced claim must stop the run, not count as free.
+        raise BridgeError(f"claims/{path.name} is not readable. Check it first.") from None
+
+
+@contextlib.contextmanager
+def locked(folder: Path, name: str, *, wait: float = 10.0, stale: float = 60.0):
+    """One writer at a time on this computer, so two tools cannot lose each other's change."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f".{name}.lock"
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except (FileExistsError, PermissionError):
+            with contextlib.suppress(OSError):
+                if time.time() - path.stat().st_mtime > stale:
+                    path.unlink()
+                    continue
+            if time.monotonic() > deadline:
+                raise BridgeError(f"Another tool is writing {name}. Try again.") from None
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        os.close(handle)
+        with contextlib.suppress(OSError):
+            path.unlink()
 
 
 def _write(path: Path, record: dict, *, new: bool = False) -> None:
@@ -91,6 +124,12 @@ def claim(
     now = now or datetime.now(UTC)
     path = _path(board, company, job_id)
     _check_excluded(board, company)
+    # Counting and writing happen together, so two tools cannot both take the last place.
+    with locked(path.parent, "claim"):
+        return _claim(board, path, company, job_id, agent, limit, now)
+
+
+def _claim(board, path, company, job_id, agent, limit, now) -> dict:
     used = sum(
         1
         for item in _claims(board)
@@ -106,14 +145,37 @@ def claim(
         "day": now.date().isoformat(),
         "updated_at": now.isoformat(),
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists():
-        _write(path, record, new=True)
+        try:
+            _write(path, record, new=True)
+        except FileExistsError:
+            raise BridgeError("Another tool claimed it just now.") from None
         return record
     current = _read(path)
     if current["state"] != "blocked":
         raise BridgeError(f"Already {current['state']} by {current['agent']}.")
     _write(path, record)
+    return record
+
+
+def record_sent(board: Path, company: str, job_id: str, agent: str, receipt: str) -> dict:
+    """Mark an application that has already gone out, whether it was claimed or not."""
+    now = datetime.now(UTC)
+    path = _path(board, company, job_id)
+    with locked(path.parent, "claim"):
+        old = _read(path) if path.exists() else {}
+        if old.get("state") == "submitted":
+            return old
+        record = {
+            "company": company,
+            "job_id": job_id,
+            "agent": agent,
+            "state": "submitted",
+            "receipt": receipt,
+            "day": now.date().isoformat(),
+            "updated_at": now.isoformat(),
+        }
+        _write(path, record)
     return record
 
 
