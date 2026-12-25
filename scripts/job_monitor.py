@@ -173,15 +173,21 @@ def store_files(board: Path) -> list[dict]:
     for path in sorted(hub.rglob("*")) if hub.is_dir() else []:
         if not path.is_file() or path.suffix not in (".json", ".jsonl"):
             continue
-        if path.suffix == ".jsonl":
-            records = len(job_hub.read_lines(path))
-        else:
-            data = job_hub.load(board, path.relative_to(hub).as_posix(), None)
-            records = len(data) if isinstance(data, list | dict) else 0
-        stat = path.stat()
+        name = path.relative_to(hub).as_posix()
+        try:
+            stat = path.stat()
+            if path.suffix == ".jsonl":
+                records = len(job_hub.read_lines(path))
+            else:
+                data = job_hub.load(board, name, None)
+                records = len(data) if isinstance(data, list | dict) else 0
+        except BridgeError:
+            records = None  # half-synced or damaged: show it, keep the rest of the page
+        except OSError:
+            continue  # gone between listing and reading
         found.append(
             {
-                "name": path.relative_to(hub).as_posix(),
+                "name": name,
                 "records": records,
                 "size": stat.st_size,
                 "updated": date.fromtimestamp(stat.st_mtime).isoformat(),
