@@ -176,8 +176,10 @@ def run(args: argparse.Namespace):
         return added
     if command == "find":
         found = job_find.find(board, args.agent)
-        detail = f"Read {found['boards']} job boards and added {found['added']} new jobs."
-        job_hub.log(board, args.agent, "search", detail)
+        read = found["boards"] - len(found["errors"])
+        detail = f"Read {read} of {found['boards']} job boards and added {found['added']} new jobs."
+        # A run where no board answered is not a search, so the monitor does not count it.
+        job_hub.log(board, args.agent, "search" if read else "search-failed", detail)
         return found
     if command == "cv-update":
         apply = args.apply.strip().casefold() == "yes"
