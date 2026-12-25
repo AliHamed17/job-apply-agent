@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 DEFAULT_RULES = {
     "skip_titles": ["staff", "principal", "lead", "manager", "director", "head of", "vp", "chief"]
@@ -201,7 +201,12 @@ def _count(value: int, unit: str) -> str:
 
 
 def tenure_span(rule: dict, today: date) -> str:
-    """For example ``two years and five months``, one month after the rule's ``as_of``."""
+    """For example ``two years and five months``, one month after the rule's ``as_of``.
+
+    With ``early_days`` the next month's words count already in the last days of a month,
+    so the CVs are ready before the month turns.
+    """
+    today = today + timedelta(days=int(rule.get("early_days", 0)))
     year, month = (int(part) for part in rule["as_of"].split("-")[:2])
     total = rule["years"] * 12 + rule["months"] + (today.year - year) * 12 + today.month - month
     years, months = divmod(max(total, 0), 12)
@@ -209,6 +214,18 @@ def tenure_span(rule: dict, today: date) -> str:
     if months or not years:
         parts.append(_count(months, "month"))
     return " and ".join(parts)
+
+
+def tenure_changes_on(rule: dict, today: date) -> date:
+    """The next day on which ``tenure_span`` gives different words."""
+    early = timedelta(days=int(rule.get("early_days", 0)))
+    month = ((today + early).replace(day=1) + timedelta(days=32)).replace(day=1)
+    return month - early
+
+
+def is_record(path: str) -> bool:
+    """A CV kept as it was sent in a past month. It is never rewritten or called old."""
+    return any(part.startswith("Monthly_Updates") for part in path.split("/")[:-1])
 
 
 def tenure_found(rule: dict, text: str) -> str:
