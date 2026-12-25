@@ -16,6 +16,7 @@ from scripts import (
     job_commands,
     job_cvupdate,
     job_dashboard,
+    job_find,
     job_hub,
     job_monitor,
     job_rules,
@@ -228,6 +229,17 @@ def test_a_quiet_stage_is_flagged(board):
     fresh = job_monitor.status(board, now)
     assert stage(fresh, "run")["state"] == "ok"
     assert stage(fresh, "run")["count"] == 2
+
+
+def test_a_search_that_read_no_board_is_not_a_success(board, monkeypatch):
+    errors = [{"company": "Example", "error": "TimeoutError"}]
+    found = {"boards": 1, "open_jobs": 0, "added": 0, "errors": errors}
+    monkeypatch.setattr(job_find, "find", lambda *args, **kwargs: found)
+    assert job_hub.main(["--board", str(board), "find", "--agent", "codex"]) == 0
+    assert [e["kind"] for e in job_hub.events(board)] == ["search-failed"]
+    stage = job_monitor.status(board)["stages"][0]
+    assert (stage["key"], stage["state"]) == ("find", "warn")
+    assert "could not read" in stage["note"]
 
 
 def test_a_damaged_file_does_not_close_the_dashboard(board):
