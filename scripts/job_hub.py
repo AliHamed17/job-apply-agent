@@ -11,14 +11,17 @@ personal data and never part of this repository.
     python -m scripts.job_hub --board DIR answer-set --agent codex --question Q --answer A
     python -m scripts.job_hub --board DIR say --agent codex --to claude --text "..."
     python -m scripts.job_hub --board DIR inbox --agent claude
+    python -m scripts.job_hub --board DIR daily --agent claude --model opus --can browser,search
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import hashlib
 import json
+import os
 import re
 import sys
 import zipfile
@@ -27,8 +30,16 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from xml.etree import ElementTree
 
-from scripts.agent_bridge import BridgeError, _check_excluded, job_key
+from scripts.agent_bridge import (
+    BridgeError,
+    _check_excluded,
+    job_key,
+    record_sent,
+)
+from scripts.agent_bridge import _read as _read_claim
+from scripts.agent_bridge import locked as lock_folder
 from scripts.job_mail import applications, classify, company_key, squash
+from scripts.job_rules import find_skills, tenure_found, tenure_span
 
 ROLES_CSV = Path(__file__).resolve().parent.parent / "cv-library" / "roles.csv"
 DONE_STATUSES = ("applied", "skip", "closed")
@@ -52,6 +63,18 @@ def _hub(board: Path) -> Path:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def read_text_any(path: Path) -> str:
+    """UTF-8, or the UTF-16 that Windows PowerShell writes by default."""
+    data = path.read_bytes()
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", errors="replace")
+    return data.decode("utf-8-sig", errors="replace")
+
+
+def locked(board: Path, name: str):
+    return lock_folder(_hub(board), name)
 
 
 def check_safe(*texts: str) -> None:
@@ -89,12 +112,16 @@ def load(board: Path, name: str, default):
     path = board / "hub" / name
     if not path.is_file():
         return default
-    return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        return json.loads(read_text_any(path))
+    except json.JSONDecodeError:
+        # Never treat a half-synced file as empty: the next save would wipe it.
+        raise BridgeError(f"{name} is not readable. Restore it before saving.") from None
 
 
 def save(board: Path, name: str, value) -> None:
     path = _hub(board) / name
-    temp = path.with_suffix(".tmp")
+    temp = path.with_suffix(f".{os.getpid()}.tmp")
     temp.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
     temp.replace(path)
 
@@ -104,7 +131,7 @@ def read_lines(path: Path) -> list[dict]:
     if not path.is_file():
         return []
     records = []
-    for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+    for line in read_text_any(path).splitlines():
         try:
             record = json.loads(line)
         except json.JSONDecodeError:
@@ -116,7 +143,11 @@ def read_lines(path: Path) -> list[dict]:
 
 def _append(path: Path, records: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    # A file made by hand may not end with a new line.
+    cut = path.is_file() and path.stat().st_size and not path.read_bytes().endswith(b"\n")
     with path.open("a", encoding="utf-8") as handle:
+        if cut and records:
+            handle.write("\n")
         for record in records:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
@@ -209,7 +240,7 @@ def mail_add(board: Path, rows: list[str], *, today: date | None = None) -> dict
 
 def _column(reference: str) -> int:
     number = 0
-    for letter in re.match(r"[A-Z]+", reference)[0]:
+    for letter in reference.rstrip("0123456789"):
         number = number * 26 + ord(letter) - ord("A") + 1
     return number - 1
 
@@ -224,18 +255,19 @@ def read_sheet(path: Path, sheet: str) -> list[dict]:
             shared = ["".join(t.text or "" for t in item.iter(f"{SHEET_NS}t")) for item in root]
         workbook = ElementTree.fromstring(book.read("xl/workbook.xml"))
         links = ElementTree.fromstring(book.read("xl/_rels/workbook.xml.rels"))
-        targets = {link.get("Id"): link.get("Target") for link in links}
+        targets = {link.get("Id", ""): link.get("Target", "") for link in links}
         node = next((s for s in workbook.iter(f"{SHEET_NS}sheet") if s.get("name") == sheet), None)
         if node is None:
             raise BridgeError(f"No sheet named {sheet}.")
-        target = targets[node.get(f"{REL_NS}id")].lstrip("/")
+        target = targets[node.get(f"{REL_NS}id", "")].lstrip("/")
         target = target if target.startswith("xl/") else f"xl/{target}"
         data = ElementTree.fromstring(book.read(target))
     rows = []
     for row in data.iter(f"{SHEET_NS}row"):
         cells: dict[int, str] = {}
         for position, cell in enumerate(row.findall(f"{SHEET_NS}c")):
-            index = _column(cell.get("r")) if cell.get("r") else position
+            reference = cell.get("r", "")
+            index = _column(reference) if reference else position
             if cell.get("t") == "inlineStr":
                 text = "".join(t.text or "" for t in cell.iter(f"{SHEET_NS}t"))
             else:
@@ -288,13 +320,33 @@ def check_cv(path: Path, rules: dict) -> dict:
         for p in rules.get("forbidden", [])
         if re.search(rf"(?<![a-z]){re.escape(p.casefold())}(?![a-z])", low)
     ]
+    # A heading that shows up twice usually means old text is hidden under the new.
+    problems += [f"appears twice: {p}" for p in rules.get("once", []) if text.count(p) > 1]
     if _id_number(text):
         problems.append("contains an ID number")
-    return {"pages": len(pages), "problems": problems}
+    if not text:
+        problems.append("no readable text")
+    result = {"pages": len(pages), "problems": problems, "skills": find_skills(text)}
+    if rules.get("tenure"):
+        result["tenure"] = tenure_found(rules["tenure"], text)
+    return result
+
+
+def cv_warnings(board: Path, item: dict, today: date | None = None) -> list[str]:
+    """A tenure line that has aged. The owner decides when CVs change, so this never blocks."""
+    rule = load(board, "cv_rules.json", {}).get("tenure")
+    if not rule or "tenure" not in item:
+        return []
+    expected = tenure_span(rule, today or date.today())
+    if item["tenure"] == expected:
+        return []
+    return [f"tenure would now be {expected}"]
 
 
 def cv_scan(board: Path, library: Path) -> dict:
     """Index the CV files, test them, and record what changed since the last scan."""
+    if not library.is_dir():
+        raise BridgeError("The CV library folder does not exist.")
     rules = load(board, "cv_rules.json", {})
     old = {item["path"]: item for item in load(board, "cv_index.json", [])}
     new = {}
@@ -311,6 +363,9 @@ def cv_scan(board: Path, library: Path) -> dict:
             "modified": date.fromtimestamp(path.stat().st_mtime).isoformat(),
             **check_cv(path, rules),
         }
+    if old and not new:
+        # A drive that is still syncing must not wipe the index.
+        raise BridgeError("No CV files found. The index was left as it was.")
     changes = [
         {"ts": _now(), "change": "added" if name not in old else "changed", "path": name}
         for name, item in new.items()
@@ -320,7 +375,9 @@ def cv_scan(board: Path, library: Path) -> dict:
     save(board, "cv_index.json", list(new.values()))
     _append(_hub(board) / "cv_history.jsonl", changes)
     failing = sum(1 for item in new.values() if item["problems"])
-    return {"files": len(new), "changes": len(changes), "with_problems": failing}
+    aged = sum(1 for item in new.values() if cv_warnings(board, item))
+    result = {"files": len(new), "changes": len(changes), "with_problems": failing}
+    return {**result, "with_old_tenure": aged} if aged else result
 
 
 def role_cv(title: str, rules: Path = ROLES_CSV) -> str:
@@ -347,44 +404,71 @@ def role_cv(title: str, rules: Path = ROLES_CSV) -> str:
     return "Software_Engineer"
 
 
+def _role_names(rules: Path = ROLES_CSV) -> set[str]:
+    with rules.open(encoding="utf-8-sig", newline="") as handle:
+        return {row["cv"] for row in csv.DictReader(handle)}
+
+
+def _is_role_file(path: str, name: str, names: set[str]) -> bool:
+    """``_Software_Engineer_CV`` is also the end of ``_Embedded_Software_Engineer_CV``."""
+    file = path.rsplit("/", 1)[-1]
+    if not re.search(rf"_{re.escape(name)}_CV(?=[_.])", file):
+        return False
+    longer = (other for other in names if other != name and other.endswith(f"_{name}"))
+    return not any(re.search(rf"_{re.escape(other)}_CV(?=[_.])", file) for other in longer)
+
+
+def _picked(path: str, why: str, problems: dict, warnings: dict) -> dict:
+    return {"cv": path, "why": why, "problems": problems[path], "warnings": warnings[path]}
+
+
 def cv_pick(board: Path, company: str, role: str = "", job_id: str = "") -> dict:
     """The CV made for this job if there is one, else the general CV for the role.
 
-    A file with the ID number in its text is never picked.
+    A file with the ID number in its text is never picked. Other problems are
+    reported and a file without them is preferred, then one with a current tenure line.
     """
     index = [
         item
         for item in load(board, "cv_index.json", [])
         if "contains an ID number" not in item.get("problems", [])
     ]
+    found = {item["path"]: item.get("problems", []) for item in index}
+    aged = {item["path"]: cv_warnings(board, item) for item in index}
     wanted = company_key(company)
     if job_id:
+        # The number must stand alone, so that job 12 does not pick the file of job 120.
+        exact = re.compile(rf"(?<![A-Za-z0-9-]){re.escape(job_id)}(?![A-Za-z0-9-])", re.IGNORECASE)
         own = [
             item
             for item in index
             if (not item["company"] or company_key(item["company"]) == wanted)
-            and (item["job_id"].casefold() == job_id.casefold() or job_id in item["path"])
+            and (item["job_id"].casefold() == job_id.casefold() or exact.search(item["path"]))
         ]
         if own:
-            best = max(own, key=lambda i: (not i.get("problems"), i["modified"]))
-            return {"cv": best["path"], "why": "made for job"}
+            best = max(
+                own, key=lambda i: (not found[i["path"]], not aged[i["path"]], i["modified"])
+            )
+            return _picked(best["path"], "made for job", found, aged)
     name = role_cv(role or "software engineer")
+    names = _role_names()
     general = [
-        item
-        for item in index
-        if not item["company"] and re.search(rf"_{re.escape(name)}_CV(?=[_.])", item["path"])
+        item for item in index if not item["company"] and _is_role_file(item["path"], name, names)
     ]
     if general:
         general.sort(
             key=lambda i: (
                 "Older" in i["path"],
-                bool(i.get("problems")),
+                bool(found[i["path"]]),
+                bool(aged[i["path"]]),
                 "Monthly" in i["path"],
+                # The shortest name is the plain one: fewer extra words before the role.
+                len(i["path"].rsplit("/", 1)[-1].split(f"_{name}_CV")[0]),
                 i["path"],
             )
         )
-        return {"cv": general[0]["path"], "why": "role rule"}
-    return {"cv": "", "why": f"no file for role CV {name}"}
+        return _picked(general[0]["path"], "role rule", found, aged)
+    return {"cv": "", "why": f"no file for role CV {name}", "problems": [], "warnings": []}
 
 
 def normal_question(text: str) -> str:
@@ -392,14 +476,22 @@ def normal_question(text: str) -> str:
 
 
 def answer_set(
-    board: Path, agent: str, question: str, answer: str, company: str = "", job_id: str = ""
+    board: Path,
+    agent: str,
+    question: str,
+    answer: str,
+    company: str = "",
+    job_id: str = "",
+    note: str = "",
 ) -> dict:
-    check_safe(question, answer)
+    """``answer`` is exactly what gets typed. Guidance about it goes in ``note``."""
+    check_safe(question, answer, note)
     if job_id and not company:
         raise BridgeError("A job answer needs the company too.")
     record = {
         "question": question.strip(),
         "answer": answer.strip(),
+        "note": note.strip(),
         "company": company.strip(),
         "job_id": job_id.strip(),
         "by": _agent(agent),
@@ -413,8 +505,9 @@ def answer_set(
             and item["job_id"] == job_id.strip()
         )
 
-    kept = [item for item in load(board, "answers.json", []) if not same(item)]
-    save(board, "answers.json", [*kept, record])
+    with locked(board, "answers"):
+        kept = [item for item in load(board, "answers.json", []) if not same(item)]
+        save(board, "answers.json", [*kept, record])
     return record
 
 
@@ -444,9 +537,9 @@ def answer_get(board: Path, question: str, company: str = "", job_id: str = "") 
 
 def note(board: Path, agent: str, company: str, text: str) -> dict:
     check_safe(text)
-    notes = load(board, "notes.json", [])
     record = {"company": company, "text": text.strip(), "by": _agent(agent), "ts": _now()}
-    save(board, "notes.json", [*notes, record])
+    with locked(board, "notes"):
+        save(board, "notes.json", [*load(board, "notes.json", []), record])
     return record
 
 
@@ -456,7 +549,7 @@ def _claim_state(board: Path, company: str, job_id: str) -> str:
     path = board / "claims" / f"{job_key(company, job_id)}.json"
     if not path.is_file():
         return ""
-    return json.loads(path.read_text(encoding="utf-8"))["state"]
+    return _read_claim(path)["state"]
 
 
 def _excluded(board: Path, company: str) -> bool:
@@ -483,8 +576,15 @@ def _applied_before(past: list[dict], role: str) -> bool:
 
 
 def ledger(board: Path) -> list[dict]:
-    """Applications the tools sent, each with the CV used and the proof."""
-    return read_lines(board / "hub" / "applications.jsonl")
+    """Applications the tools sent, each with the CV used and the proof.
+
+    Each tool writes its own file, so two computers never overwrite each other.
+    """
+    paths = [board / "hub" / "applications.jsonl"]
+    paths += sorted((board / "hub" / "applications").glob("*.jsonl"))
+    needed = ("ts", "by", "company", "job_id")
+    found = [r for path in paths for r in read_lines(path) if all(r.get(k) for k in needed)]
+    return sorted(found, key=lambda r: str(r["ts"]))
 
 
 def _in_ledger(board: Path, company: str, job_id: str) -> dict | None:
@@ -513,9 +613,6 @@ def applied(
     if not company.strip() or not job_id.strip():
         raise BridgeError("Company and job ID are both required.")
     check_safe(proof, role, cv, link)
-    earlier = _in_ledger(board, company, job_id)
-    if earlier:
-        raise BridgeError(f"Already recorded by {earlier['by']} on {earlier['ts'][:10]}.")
     record = {
         "ts": ts or _now(),
         "by": _agent(agent),
@@ -526,7 +623,12 @@ def applied(
         "link": link.strip(),
         "proof": proof.strip(),
     }
-    _append(_hub(board) / "applications.jsonl", [record])
+    with locked(board, "ledger"):
+        earlier = _in_ledger(board, company, job_id)
+        if earlier:
+            raise BridgeError(f"Already recorded by {earlier['by']} on {earlier['ts'][:10]}.")
+        _append(_hub(board) / "applications" / f"{agent}.jsonl", [record])
+    record_sent(board, record["company"], record["job_id"], agent, record["proof"])
     log(board, agent, "applied", role.strip(), ts=record["ts"], company=company, job_id=job_id)
     return record
 
@@ -541,35 +643,38 @@ def interview(
     *,
     day: str = "",
     detail: str = "",
+    last_contact: str = "",
 ) -> dict:
     """Add or update one interview or assessment. One entry per company and role."""
     check_safe(role, stage, status, detail)
-    if day:
-        date.fromisoformat(day)
+    for value in (day, last_contact):
+        if value:
+            date.fromisoformat(value)
     record = {
         "company": company.strip(),
         "role": role.strip(),
         "stage": stage.strip(),
         "status": status.strip(),
         "date": day,
+        "last_contact": last_contact,
         "detail": detail.strip(),
         "by": _agent(agent),
         "updated": _now(),
     }
-    kept = [
-        item
-        for item in load(board, "interviews.json", [])
-        if (company_key(item["company"]), squash(item["role"]))
-        != (company_key(company), squash(role))
-    ]
-    save(board, "interviews.json", [*kept, record])
+    with locked(board, "interviews"):
+        kept = [
+            item
+            for item in load(board, "interviews.json", [])
+            if (company_key(item["company"]), squash(item["role"]))
+            != (company_key(company), squash(role))
+        ]
+        save(board, "interviews.json", [*kept, record])
     return record
 
 
 def need(board: Path, agent: str, text: str, company: str = "") -> dict:
     """Something only the owner can do."""
     check_safe(text)
-    items = load(board, "needs.json", [])
     key = hashlib.sha256(squash(f"{company}|{text}").encode()).hexdigest()[:8]
     record = {
         "id": key,
@@ -579,24 +684,27 @@ def need(board: Path, agent: str, text: str, company: str = "") -> dict:
         "ts": _now(),
         "done": "",
     }
-    save(board, "needs.json", [*(i for i in items if i["id"] != key), record])
+    with locked(board, "needs"):
+        items = load(board, "needs.json", [])
+        save(board, "needs.json", [*(i for i in items if i["id"] != key), record])
     return record
 
 
 def need_done(board: Path, key: str) -> dict:
-    items = load(board, "needs.json", [])
-    for item in items:
-        if item["id"] == key:
-            item["done"] = _now()
-            save(board, "needs.json", items)
-            return item
+    with locked(board, "needs"):
+        items = load(board, "needs.json", [])
+        for item in items:
+            if item["id"] == key:
+                item["done"] = _now()
+                save(board, "needs.json", items)
+                return item
     raise BridgeError(f"No item {key}.")
 
 
 def brief(board: Path, company: str, job_id: str = "", role: str = "") -> dict:
     """Everything a tool needs before it opens the application form."""
     jobs = load(board, "jobs.json", [])
-    job = next(
+    job: dict = next(
         (
             j
             for j in jobs
@@ -620,14 +728,16 @@ def brief(board: Path, company: str, job_id: str = "", role: str = "") -> dict:
         reasons.append("already in the application ledger")
     if _applied_before(past, role):
         reasons.append("mail shows an application for this role title")
+    pick = cv_pick(board, company, role, job_id)
     return {
         "company": company,
         "job_id": job_id,
         "role": role,
         "apply": not reasons,
         "why_not": reasons,
+        "warnings": [f"CV: {text}" for text in pick["problems"] + pick["warnings"]],
         "job": job,
-        "cv": cv_pick(board, company, role, job_id),
+        "cv": pick,
         "answers": [
             {"question": a["question"], "answer": a["answer"]}
             for a in answers_for(board, company, job_id)
@@ -662,6 +772,7 @@ def next_jobs(board: Path, limit: int = 10) -> list[dict]:
                 "job_id": job_id,
                 "title": job.get("Title", ""),
                 "status": status,
+                "note": job.get("Notes", ""),
                 "link": job.get("Apply link", ""),
                 "cv": cv_pick(board, company, job.get("Title", ""), job_id)["cv"],
             }
@@ -705,17 +816,21 @@ def _parser() -> argparse.ArgumentParser:
     add("tracker-import", "file")
     add("cv-scan", "library")
     add("cv-pick", "company", optional=("job-id", "role"))
-    add("answer-set", "agent", "question", "answer", optional=("company", "job-id"))
+    add("answer-set", "agent", "question", "answer", optional=("company", "job-id", "note"))
     add("answer-get", "question", optional=("company", "job-id"))
     add("note", "agent", "company", "text")
     add("applied", "agent", "company", "job-id", "proof", optional=("role", "cv", "link"))
-    add("interview", "agent", "company", "role", "stage", "status", optional=("day", "detail"))
+    extra = ("day", "detail", "last-contact")
+    add("interview", "agent", "company", "role", "stage", "status", optional=extra)
     add("need", "agent", "text", optional=("company",))
     add("need-done", "id")
     add("log", "agent", "kind", "detail", optional=("model", "company", "job-id"))
     add("say", "agent", "to", "text")
     add("inbox", "agent")
     add("summary")
+    from scripts import job_commands
+
+    job_commands.register(commands)
     return parser
 
 
@@ -726,7 +841,7 @@ def run(args: argparse.Namespace):
     if command == "next":
         return next_jobs(board, args.limit)
     if command == "mail-add":
-        rows = Path(args.file).read_text(encoding="utf-8-sig").splitlines()
+        rows = read_text_any(Path(args.file)).splitlines()
         return mail_add(board, rows, today=date.fromisoformat(args.today) if args.today else None)
     if command == "tracker-import":
         return {"jobs": tracker_import(board, Path(args.file))}
@@ -735,7 +850,8 @@ def run(args: argparse.Namespace):
     if command == "cv-pick":
         return cv_pick(board, args.company, args.role, args.job_id)
     if command == "answer-set":
-        return answer_set(board, args.agent, args.question, args.answer, args.company, args.job_id)
+        where = (args.company, args.job_id, args.note)
+        return answer_set(board, args.agent, args.question, args.answer, *where)
     if command == "answer-get":
         return answer_get(board, args.question, args.company, args.job_id)
     if command == "note":
@@ -761,6 +877,7 @@ def run(args: argparse.Namespace):
             args.status,
             day=args.day,
             detail=args.detail,
+            last_contact=args.last_contact,
         )
     if command == "need":
         return need(board, args.agent, args.text, args.company)
@@ -773,10 +890,18 @@ def run(args: argparse.Namespace):
         return say(board, args.agent, args.to, args.text)
     if command == "inbox":
         return inbox(board, args.agent)
-    return summary(board)
+    if command == "summary":
+        return summary(board)
+    from scripts import job_commands
+
+    return job_commands.run(args)
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        # A Windows console may not be able to print Hebrew otherwise.
+        with contextlib.suppress(AttributeError, ValueError):
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     args = _parser().parse_args(argv)
     try:
         result = run(args)
