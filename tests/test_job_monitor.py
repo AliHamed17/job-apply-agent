@@ -230,6 +230,14 @@ def test_a_quiet_stage_is_flagged(board):
     assert stage(fresh, "run")["count"] == 2
 
 
+def test_a_damaged_file_does_not_close_the_dashboard(board):
+    (board / "hub" / "boards.json").write_text("{", encoding="utf-8")
+    data = job_dashboard.collect(board)
+    files = {item["name"]: item["records"] for item in data["monitor"]["files"]}
+    assert files["boards.json"] is None
+    assert any("boards.json" in problem for problem in data["monitor"]["problems"])
+
+
 def test_the_monitor_says_what_the_cvs_say(board):
     rules(board, auto_update=True)
     base = {"company": "", "job_id": "", "problems": [], "skills": [], "modified": "2026-12-01"}
